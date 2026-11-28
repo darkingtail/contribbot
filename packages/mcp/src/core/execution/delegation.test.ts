@@ -5,6 +5,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
+import { verifyDelegationResult } from './delegation.js'
 import { runLocalCommand } from './local.js'
 import type { WorkflowPlanInput } from './contracts.js'
 import { fixtureProjectDirectory, saveFixtureProjectConfig } from './__fixtures__/repository.js'
@@ -167,6 +168,44 @@ describe('isolated delegated candidate integration', () => {
     }
     expect((await call('inspect')).readiness).toMatchObject({ ready: true })
   }, 45_000)
+
+  const trackedTextLink = (childMode = '120000') => {
+    git('config', 'core.symlinks', 'false')
+    for (const workspace of [main, child]) writeFileSync(join(workspace, 'src/alias'), 'sum.cjs')
+    const oid = git('hash-object', '-w', '--no-filters', '--', 'src/alias').toString().trim()
+    git('update-index', '--add', '--cacheinfo', `120000,${oid},src/alias`)
+    git('-C', child, 'update-index', '--add', '--cacheinfo', `${childMode},${oid},src/alias`)
+  }
+
+  it('preserves link kind and raw link bytes throughout collection, review, integration and historical verification', async () => {
+    trackedTextLink()
+    await prepare()
+    await attach()
+    const bytes = Buffer.from([0xff, 0x61, 13, 10])
+    writeFileSync(join(child, 'src/alias'), bytes)
+    await observe()
+    const result = await collect()
+    expect(result.changes).toEqual([{
+      path: 'src/alias',
+      before: { digest: expect.any(String), executable: false, encoding: 'utf8', data: 'sum.cjs', kind: 'symlink' },
+      after: { digest: expect.any(String), executable: false, encoding: 'base64', data: bytes.toString('base64'), kind: 'symlink' },
+    }])
+    await review(result.result)
+    await expect(finish()).rejects.toThrow(/integrat|match|delta/i)
+    copyFileSync(join(child, 'src/alias'), join(main, 'src/alias'))
+    await finish()
+    expect(state().operations[0]!.status).toBe('accepted')
+    expect(() => verifyDelegationResult(storagePath(), todoId, executionId, state(), state().operations[0]!)).not.toThrow()
+    expect((await call('delegate-inspect', { operation_id: 'delegate' })).result).toMatchObject({
+      changes: [{ before: { kind: 'symlink' }, after: { kind: 'symlink' } }],
+    })
+  }, 30_000)
+
+  it('refuses a same-text ordinary child baseline when the target is a logical link', async () => {
+    trackedTextLink('100644')
+    await expect(prepare()).rejects.toThrow(/baseline|material/i)
+    expect(state().operations).toHaveLength(0)
+  }, 20_000)
 
   it('does not turn a completed host task or free-text receipt into accepted code', async () => {
     await returned()

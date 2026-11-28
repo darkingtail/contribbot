@@ -19,7 +19,7 @@ if (sourceSkill) {
   register({ tsconfig: fileURLToPath(new URL('../tsconfig.json', import.meta.url)) })
 }
 const { TodoStore } = await import(sourceSkill ? '../src/core/storage/todo-store.ts' : '../dist/index.js')
-const { projectDirectory } = await import(sourceSkill ? '../../core/src/repository/ref.ts' : 'contribbot-core/repository/ref')
+const { projectDirectory, repositoryIdentityKey } = await import(sourceSkill ? '../../core/src/repository/ref.ts' : 'contribbot-core/repository/ref')
 
 const home = mkdtempSync(join(tmpdir(), 'contribbot-execution-smoke-'))
 const workspace = join(home, 'workspace')
@@ -27,6 +27,12 @@ const dataRoot = join(home, '.contribbot')
 const repo = 'execution-smoke/repo'
 const repository = { platform: 'github', instance: 'https://github.com', path: repo }
 const directory = projectDirectory(repository, dataRoot)
+const issueJournalPath = (issueNumber, todoId, executionId) => {
+  const digest = createHash('sha256').update(JSON.stringify([
+    repositoryIdentityKey(repository), issueNumber, todoId, executionId,
+  ])).digest('hex').slice(0, 24)
+  return join(directory, '.operations', `issue-close-${digest}.json`)
+}
 const config = {
   schema_version: 3, repository,
   lifecycle: { status: 'active' }, parent: { status: 'unknown' }, tracking: { status: 'pending' },
@@ -113,11 +119,15 @@ try {
   git('init', '--quiet', '--initial-branch=fixture')
   git('config', 'user.name', 'Isolated Fixture')
   git('config', 'user.email', 'fixture@example.invalid')
+  git('config', 'core.symlinks', 'false')
   git('remote', 'add', 'origin', `https://github.com/${repo}.git`)
   const packageManifest = '{"name":"arithmetic-smoke","private":true}\n'
   writeFileSync(join(workspace, 'package.json'), packageManifest)
   writeFileSync(join(workspace, 'sum.cjs'), 'module.exports = values => values.reduce((sum, value) => sum + value, 1)\n')
   git('add', '.')
+  writeFileSync(join(workspace, 'locales'), 'src/locales')
+  const linkOid = git('hash-object', '-w', '--no-filters', '--', 'locales').toString().trim()
+  git('update-index', '--add', '--cacheinfo', '120000,' + linkOid + ',locales')
   git('commit', '--quiet', '-m', 'Isolated broken fixture')
 
   configure(directory)
@@ -218,6 +228,10 @@ try {
     confirmation: 'isolated-fixture:explicit-plan-decision',
   })
   local('bind', { request_id: 'bind', expected_revision: revision(), attempt_id: 'a1', owner: 'scripted-host', workspace })
+  assert.equal(workflow().attempts.length, 1)
+  assert.match(git('ls-files', '--stage', '--', 'locales').toString(), /^120000 /)
+  assert.equal(readFileSync(join(workspace, 'locales'), 'utf8'), 'src/locales')
+  mark('Source or built CLI binds a managed attempt with a tracked Windows text symlink')
   yieldWorkspace('baseline-yield')
   const failed = local('check', commandRequest('check-broken'))
   assert.equal(failed.outcome, 'failed')
@@ -536,21 +550,20 @@ try {
   const remoteIntent = {
     closure_id: 'remote-fixture', expected_revision: revision(), mode: 'verified', acknowledged_gaps: [],
     decision: 'fixture:prepare-without-publication', note: 'Seeded receipt is not a real GitHub close',
-    target: { kind: 'issue', repo, issue_number: 42, comment_digest: createHash('sha256').update('').digest('hex') },
+    target: { kind: 'issue', repo: repository, issue_number: 42, comment_digest: createHash('sha256').update('').digest('hex') },
   }
   assert.match(closeLocal('close', remoteIntent, false).error.message, /remote receipt/i)
   assert.equal(workflow().closings[0].state, 'prepared')
   // Simulate a historical journal, not a live GitHub operation or authenticated receipt.
-  const [closeOwner, closeName] = repo.split('/')
-  const journalDigest = createHash('sha256').update(`${repo}#42\0${closeTodo.id}\0${closeExecution}`).digest('hex').slice(0, 24)
   mkdirSync(join(directory, '.operations'), { recursive: true })
-  const journalPath = join(directory, '.operations', `issue-close-${journalDigest}.json`)
+  const journalPath = issueJournalPath(42, closeTodo.id, closeExecution)
+  const closeJournalAt = new Date().toISOString()
   writeFileSync(journalPath, JSON.stringify({
-    owner: closeOwner, repo: closeName, issueNumber: 42, todoId: closeTodo.id, executionId: closeExecution,
-    lifecycleRevision: closeTodo.lifecycle_revision ?? 0,
-    state: 'closed', startedAt: new Date().toISOString(), remoteClosedAt: new Date().toISOString(), closureId: remoteIntent.closure_id,
-    dispatch: { version: 1, initializedAt: new Date().toISOString(),
-      commentDigest: remoteIntent.target.comment_digest, effects: [] },
+    repository, issueNumber: 42, todoId: closeTodo.id, executionId: closeExecution,
+    lifecycleRevision: store.resolveItemById(closeTodo.id).item.lifecycle_revision ?? 0,
+    state: 'closed', startedAt: closeJournalAt, remoteClosedAt: closeJournalAt, closureId: remoteIntent.closure_id,
+    dispatch: { version: 1, initializedAt: closeJournalAt, commentDigest: remoteIntent.target.comment_digest,
+      effects: [{ kind: 'close', admittedAt: closeJournalAt, returnedAt: closeJournalAt, result: { kind: 'close', state: 'closed' } }] },
   }))
   const keptFile = join(workspace, 'retained-user-change.txt')
   writeFileSync(keptFile, 'preserve this reviewed content')
@@ -756,7 +769,7 @@ try {
   const associated = store.resolveItemById(linkedTodo.id).item
   assert.equal(associated.status, 'backlog')
   assert.equal(associated.pr, 42)
-  assert.deepEqual(associated.pull_requests, [41, 42, 43].map(number => ({ repo, number })))
+  assert.deepEqual(associated.pull_requests, [41, 42, 43].map(number => ({ repo: repository, number })))
   await client.close()
   await transport.close()
   await connect()
@@ -916,9 +929,9 @@ try {
   const remotePlan = { ...deliveryPlan, goal: 'Verify three explicitly declared remote endpoints',
     deliverables: [
       { id: 'push', description: 'Remote branch content', required: true, acceptance_ids: ['review'],
-        target: { kind: 'remote_ref', repo, ref: 'refs/heads/main', scope: ['delivery.md'] } },
+        target: { kind: 'remote_ref', repo: repository, ref: 'refs/heads/main', scope: ['delivery.md'] } },
       ...[51, 52].map(number => ({ id: `pr-${number}`, description: 'Explicit PR endpoint', required: true, acceptance_ids: ['review'],
-        target: { kind: 'remote_pull', repo, number, base: 'main', endpoint: number === 51 ? 'submitted' : 'merged',
+        target: { kind: 'remote_pull', repo: repository, number, base: 'main', endpoint: number === 51 ? 'submitted' : 'merged',
           scope: ['delivery.md'], allow_draft: false } })),
     ] }
   await call('todo_plan', { ...remoteIdentity, request_id: 'plan', expected_revision: 0,
@@ -987,17 +1000,16 @@ try {
       locator: 'fixture:content-review', summary: 'Scripted original content acceptance',
       plan_id: cancelledState().plan_id, attempt_id: cancelledState().attempt_id, epoch: cancelledState().epoch,
       candidate: cancelledState().yield.candidate, observed_at: new Date().toISOString() })
-    const target = { kind: 'issue', repo, issue_number: 43, comment_digest: createHash('sha256').update('').digest('hex') }
+    const target = { kind: 'issue', repo: repository, issue_number: 43, comment_digest: createHash('sha256').update('').digest('hex') }
     assert.match(cancelledLocal('close', { closure_id: 'original', expected_revision: cancelledState().revision,
       mode: 'verified', acknowledged_gaps: [], decision: 'fixture:original-close', note: 'Prepare without dispatch', target,
     }, false).error.message, /remote receipt/i)
     // Seed an explicitly simulated returned response; this is not a real Issue mutation.
     const at = new Date().toISOString()
-    const digest = createHash('sha256').update(`${repo}#43\0${cancelledTodo.id}\0${cancelledExecution}`).digest('hex').slice(0, 24)
-    const journal = join(directory, '.operations', `issue-close-${digest}.json`)
+    const journal = issueJournalPath(43, cancelledTodo.id, cancelledExecution)
     writeFileSync(journal, JSON.stringify({
-      owner: closeOwner, repo: closeName, issueNumber: 43, todoId: cancelledTodo.id, executionId: cancelledExecution,
-      lifecycleRevision: cancelledTodo.lifecycle_revision ?? 0,
+      repository, issueNumber: 43, todoId: cancelledTodo.id, executionId: cancelledExecution,
+      lifecycleRevision: store.resolveItemById(cancelledTodo.id).item.lifecycle_revision ?? 0,
       state: 'closed', startedAt: at, remoteClosedAt: at, closureId: 'original',
       dispatch: { version: 1, initializedAt: at, commentDigest: target.comment_digest,
         effects: [{ kind: 'close', admittedAt: at, returnedAt: at, result: { kind: 'close', state: 'closed' } }] },

@@ -103,6 +103,45 @@ describe('actual local commit delivery', () => {
     rmSync(home, { recursive: true, force: true })
   })
 
+  it('compares committed link text without reading targets or applying text conversions', () => {
+    initialize()
+    git('config', 'core.symlinks', 'false')
+    const target = join(home, 'external.txt')
+    writeFileSync(target, 'outside the candidate')
+    writeFileSync(join(workspace, 'src/alias'), target)
+    const oid = git('hash-object', '-w', '--no-filters', '--', 'src/alias')
+    git('update-index', '--add', '--cacheinfo', '120000,' + oid + ',src/alias')
+    git('commit', '--quiet', '-m', 'Track link text')
+    const marker = join(home, 'link-filter-ran')
+    git('config', 'filter.link.clean', `echo executed > "${marker.replaceAll('\\', '/')}"`)
+    writeFileSync(join(workspace, '.gitattributes'), 'src/alias text eol=lf filter=link\n')
+    const first = candidates.captureCandidate(workspace)
+    expect(observeCommitDelivery(first, ['src'])).toMatchObject({
+      endpoint: 'present', commit: { files: expect.arrayContaining([{ path: 'src/alias', blob_oid: oid, comparison: 'raw', note: expect.any(String) }]) },
+    })
+    writeFileSync(target, 'external content changes are outside this candidate')
+    expect(candidates.captureCandidate(workspace)).toEqual(first)
+    writeFileSync(join(workspace, 'src/alias'), target + String.fromCharCode(13, 10))
+    expect(observeCommitDelivery(candidates.captureCandidate(workspace), ['src'])).toMatchObject({
+      endpoint: 'missing', commit: { files: expect.arrayContaining([{ path: 'src/alias', blob_oid: oid, comparison: 'different', note: expect.stringContaining('link text') }]) },
+    })
+    expect(existsSync(marker)).toBe(false)
+  }, 20_000)
+
+  it('does not treat a same-text regular replacement as committed symlink content', () => {
+    initialize()
+    git('config', 'core.symlinks', 'false')
+    writeFileSync(join(workspace, 'src/alias'), 'main.txt')
+    const oid = git('hash-object', '-w', '--no-filters', '--', 'src/alias')
+    git('update-index', '--add', '--cacheinfo', '120000,' + oid + ',src/alias')
+    git('commit', '--quiet', '-m', 'Track link text')
+    expect(observeCommitDelivery(candidates.captureCandidate(workspace), ['src']).endpoint).toBe('present')
+    git('config', 'core.symlinks', 'true')
+    expect(() => candidates.captureCandidate(workspace)).toThrow(/type.*core.symlinks/i)
+    git('update-index', '--cacheinfo', '100644,' + oid + ',src/alias')
+    expect(observeCommitDelivery(candidates.captureCandidate(workspace), ['src']).endpoint).toBe('missing')
+  }, 20_000)
+
   it('observes the exact captured commit and ignores unrelated dirty files without mutating Git state', async () => {
     initialize()
     writeFileSync(join(workspace, 'unrelated.txt'), 'Outside delivery scope')

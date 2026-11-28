@@ -5,7 +5,7 @@ export { normalizeTodoPulls, pullIdentity, todoPullSchema } from 'contribbot-cor
 export type { TodoPull } from 'contribbot-core/todo/pulls'
 type PullCarrier = { pr: number | null; pull_requests?: TodoPull[] }
 
-// Legacy scalar PRs belong to the explicit canonical project, never its fork.
+// Legacy scalar PRs belong to the managed project, never a foreign PR target.
 export function todoPulls(todo: PullCarrier, repo: RepositoryRef): TodoPull[] {
   const pulls = normalizeTodoPulls(todo.pull_requests ?? [])
   if (Number.isSafeInteger(todo.pr) && todo.pr! > 0) {
@@ -17,9 +17,23 @@ export function todoPulls(todo: PullCarrier, repo: RepositoryRef): TodoPull[] {
   return pulls
 }
 
-export function linkTodoPull(todo: PullCarrier, repo: RepositoryRef, number: number): { pr: number; pull_requests: TodoPull[] } {
-  const pull = todoPullSchema.parse({ repo, number })
-  return { pr: number, pull_requests: normalizeTodoPulls([...todoPulls(todo, repo), pull]) }
+export function linkTodoPull(
+  todo: PullCarrier,
+  repo: RepositoryRef,
+  number: number,
+  relationRepo: RepositoryRef = repo,
+): { pr: number | null; pull_requests: TodoPull[] } {
+  const pull = todoPullSchema.parse({ repo: relationRepo, number })
+  if (!sameRepository(repo, pull.repo)
+    && repo.platform === 'github' && pull.repo.platform === 'github'
+    && repo.instance === 'https://github.com' && pull.repo.instance === repo.instance
+    && repo.path.toLowerCase() === pull.repo.path.toLowerCase()) {
+    throw new Error('PR repository differs from the managed repository only by letter case; use the exact managed repository identity.')
+  }
+  return {
+    pr: sameRepository(repo, pull.repo) ? number : todo.pr,
+    pull_requests: normalizeTodoPulls([...todoPulls(todo, repo), pull]),
+  }
 }
 
 export function formatTodoPullLinks(todo: PullCarrier, repo: RepositoryRef): string {

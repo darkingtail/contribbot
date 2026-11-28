@@ -34,6 +34,28 @@ describe('Todo PR relation compatibility', () => {
     ])).toEqual([{ repo: repository, number: 1 }, { repo: otherRepository, number: 1 }])
   })
 
+  it('keeps a legacy PR in its managed repository when linking an upstream PR', () => {
+    const todo = { pr: 12 }
+    const linked = linkTodoPull(todo, repository, 77, otherRepository)
+    expect(linked).toEqual({ pr: 12, pull_requests: [
+      { repo: repository, number: 12 }, { repo: otherRepository, number: 77 },
+    ] })
+    expect(todoPulls(linked, repository)).toEqual(linked.pull_requests)
+    expect(todo).toEqual({ pr: 12 })
+  })
+
+  it('does not fabricate a managed PR when only an upstream relation exists', () => {
+    const linked = linkTodoPull({ pr: null }, repository, 77, otherRepository)
+    expect(linked).toEqual({ pr: null, pull_requests: [{ repo: otherRepository, number: 77 }] })
+    expect(todoPulls(linked, repository)).toEqual(linked.pull_requests)
+    expect(linkTodoPull(linked, repository, 77, otherRepository)).toEqual(linked)
+  })
+
+  it('rejects a case-only GitHub repository alias rather than creating a foreign relation', () => {
+    const alias = fixtureRepository('OWNER/Repo')
+    expect(() => linkTodoPull({ pr: 12 }, repository, 77, alias)).toThrow(/only by letter case/)
+  })
+
   it.each([
     { repo: { platform: 'gitlab', instance: 'https://github.com', path: 'owner/repo' }, number: 1 },
     { repo: { platform: 'github', instance: 'https://github.com', path: 'owner/..' }, number: 1 },

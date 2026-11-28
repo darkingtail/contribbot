@@ -179,7 +179,7 @@ function observe(candidate: Candidate, scope: string[]): CommitObservation {
       if (tab < 0 || !match || !oid.test(match[3]!)) throw new Error('Unsupported commit tree entry.')
       const path = entry.slice(tab + 1)
       if (!inside(path)) continue
-      if (match[2] !== 'blob' || !['100644', '100755'].includes(match[1]!)) throw new Error('Non-regular commit delivery paths are unsupported.')
+      if (match[2] !== 'blob' || !['100644', '100755', '120000'].includes(match[1]!)) throw new Error('Unsupported commit delivery path type.')
       tree.set(path, { mode: match[1]!, oid: match[3]! })
     }
     commit.config = config(root)
@@ -195,7 +195,9 @@ function observe(candidate: Candidate, scope: string[]): CommitObservation {
       observations.set(path, row)
       if (!entry || !file?.digest) row.note = 'Captured file set differs from the commit (including untracked files or uncommitted deletion).'
       else if (file.index_oid !== entry.oid || file.index_mode !== entry.mode) row.note = 'Captured index differs from the commit.'
-      else if (commit.config['core.filemode'] === 'true' && file.executable !== (entry.mode === '100755')) row.note = 'Captured executable mode differs from the commit.'
+      else if ((file.kind === 'symlink') !== (entry.mode === '120000')) row.note = 'Captured file kind differs from the commit.'
+      else if (file.kind !== 'symlink' && commit.config['core.filemode'] === 'true'
+        && file.executable !== (entry.mode === '100755')) row.note = 'Captured executable mode differs from the commit.'
       else {
         const bytes = readCandidateFile(candidate, file, 64 * 1024 * 1024)
         total += bytes.length
@@ -206,6 +208,7 @@ function observe(candidate: Candidate, scope: string[]): CommitObservation {
           row.comparison = 'raw'
           row.note = 'Captured bytes match the committed blob.'
         }
+        else if (file.kind === 'symlink') row.note = 'Captured link text differs from the committed blob.'
         else conversions.push({ file, bytes, attrs: {} as Attributes })
       }
     }

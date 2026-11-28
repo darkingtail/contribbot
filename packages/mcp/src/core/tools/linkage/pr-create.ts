@@ -2,7 +2,7 @@ import { createPull, getRepoPulls } from '../../clients/github.js'
 import { RecordFiles } from '../../storage/record-files.js'
 import { currentTodoExecution, isTerminalTodo, TodoStore } from '../../storage/todo-store.js'
 import { todayDate } from '../../utils/format.js'
-import { resolveRepo } from '../../utils/resolve-repo.js'
+import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
 import type { RepositoryInput } from '../../utils/repository-ref.js'
 import { assertDispatchAllowed } from '../../execution/workflow.js'
 import { RemoteEffects } from '../../storage/remote-effects.js'
@@ -19,10 +19,27 @@ export async function prCreate(
   draft?: boolean,
   todoItem?: string,
   repo?: RepositoryInput,
+  targetRepo?: RepositoryInput,
 ): Promise<string> {
-  const { owner, name, directory: contribDir, repository } = await resolveRepo(repo)
+  const managed = await resolveRepo(repo)
+  const { directory: contribDir, repository } = managed
   if (repository.platform !== 'github' || repository.instance !== 'https://github.com') {
     throw new Error('pr_create supports GitHub.com repositories only; no remote changes were attempted.')
+  }
+  const target = targetRepo ? await resolveRepoIdentity(targetRepo) : managed
+  const { owner, name, repository: destination } = target
+  if (destination.platform !== 'github' || destination.instance !== 'https://github.com') {
+    throw new Error('pr_create supports GitHub.com repositories only; no remote changes were attempted.')
+  }
+  const crossRepository = !sameRepository(repository, destination)
+  if (crossRepository && repository.path.toLowerCase() === destination.path.toLowerCase()) {
+    throw new Error('target_repo differs from the managed repository only by letter case; use the exact managed repository identity.')
+  }
+  if (crossRepository && (!head || !/^[A-Za-z0-9-]+:[^\s:]+$/.test(head))) {
+    throw new Error('A cross-repository PR requires an explicit head in owner:branch form; a Todo branch cannot be inferred.')
+  }
+  if (crossRepository && (!base || /\s/.test(base))) {
+    throw new Error('A cross-repository PR requires an explicit target base branch without whitespace.')
   }
   const store = new TodoStore(contribDir)
 
@@ -65,7 +82,7 @@ export async function prCreate(
 
   const effects = linkedTodo ? new RemoteEffects(contribDir, linkedTodo.id) : null
   const request: RemoteEffectRequest = {
-    kind: 'pr', repo: repository, execution_id: linkedTodo?.executionId ?? null,
+    kind: 'pr', repo: destination, execution_id: linkedTodo?.executionId ?? null,
     payload: { title, head: effectiveHead, base: base ?? 'main', body: body ?? '', draft: draft ?? false },
   }
   const submitted = store.transaction(() => {
@@ -100,7 +117,7 @@ export async function prCreate(
     else {
       const pulls = await getRepoPulls(owner, name, 'all', 100)
       const matches = pulls.filter(pull => pull.body?.includes(`<!-- contribbot:pr-op ${effect.id} -->`))
-      if (matches.length !== 1) throw new Error(`PR request ${effect.id} remains unresolved. Recover the original remote result; no new PR was dispatched. An absent or ambiguous marker is not proof that no effect occurred.`)
+      if (matches.length !== 1) throw new Error(`PR request ${effect.id} for ${owner}/${name} remains unresolved. Recover the original remote result with the original arguments, including target_repo; no new PR was dispatched. An absent or ambiguous marker is not proof that no effect occurred.`)
       const original = matches[0]!
       number = original.number
       effects!.receive(effect.id, number, original as unknown as Record<string, unknown>)
@@ -117,7 +134,7 @@ export async function prCreate(
         const current = store.resolveItemById(identity.id)
         if (!current) throw new Error(`linked todo ${identity.id} changed or was removed`)
         if (effects!.list().find(effect => effect.id === submitted.effect!.id)?.state === 'linked') return current.item
-        const updated = store.update(current.storeIndex, linkTodoPull(current.item, repository, number))
+        const updated = store.update(current.storeIndex, linkTodoPull(current.item, repository, number, destination))
         if (!updated) throw new Error(`linked todo ${identity.id} could not be updated`)
         effects!.linked(submitted.effect!.id)
         return updated
@@ -128,7 +145,7 @@ export async function prCreate(
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(
         `PR ${owner}/${name}#${number} was created, but local linkage failed: ${message}. `
-        + `Retry the exact original pr_create request to recover its saved receipt and linkage without creating another PR. `
+        + `Retry the exact original pr_create request, including target_repo, to recover its saved receipt and linkage without creating another PR. `
         + `Todo ID ${linkedTodo.id}; todo_update(pr=${number}) alone does not settle the pending effect.`,
       )
     }

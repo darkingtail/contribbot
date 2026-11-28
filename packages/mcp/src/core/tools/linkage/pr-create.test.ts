@@ -1,12 +1,12 @@
 import { testProjectDirectory, testRepository } from '../../utils/test-repository.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TodoStore, currentTodoExecution } from '../../storage/todo-store.js'
 import { RepoConfig } from '../../storage/repo-config.js'
 import { getProjectDir } from '../../utils/config.js'
-import { resolveRepo } from '../../utils/resolve-repo.js'
+import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
 import { todoUpdate } from '../core/todo-update.js'
 import { prCreate } from './pr-create.js'
 import { runLocalCommand } from '../../execution/local.js'
@@ -24,6 +24,10 @@ vi.mock('../../utils/resolve-repo.js', () => ({
   resolveRepo: vi.fn(async () => ({
     repository: { platform: 'github', instance: 'https://github.com', path: 'owner/repo' },
     owner: 'owner', name: 'repo', directory: testProjectDirectory(),
+  })),
+  resolveRepoIdentity: vi.fn(async (repository) => ({
+    repository, directory: getProjectDir(repository),
+    owner: repository.path.split('/')[0], name: repository.path.split('/')[1],
   })),
 }))
 
@@ -44,6 +48,7 @@ describe('prCreate', () => {
     github.createPull.mockReset()
     github.parseRepo.mockReset()
     github.getRepoPulls.mockReset()
+    vi.mocked(resolveRepoIdentity).mockClear()
   })
 
   afterEach(() => {
@@ -75,6 +80,100 @@ describe('prCreate', () => {
     expect(store.findByRef('#3')).toMatchObject({ pr: null, status: 'idea' })
   })
 
+  it('creates an upstream PR without initializing the target or reassigning a legacy fork PR', async () => {
+    const upstream = fixtureRepository('upstream/repo')
+    const store = new TodoStore(testProjectDirectory())
+    const todo = store.add({ ref: 'upstream-bug', title: 'Fix upstream bug', type: 'bug' })
+    store.update(0, { pr: 12, branch: 'fix/bug' })
+    github.createPull.mockResolvedValue({ number: 77 })
+
+    const result = await prCreate('Fix bug', 'owner:fix/bug', 'preview', 'Details', false,
+      todo.id, testRepository, upstream)
+
+    expect(github.createPull).toHaveBeenCalledWith('upstream', 'repo', 'Fix bug',
+      'owner:fix/bug', 'preview', expect.stringContaining('contribbot:pr-op'), false)
+    expect(result).toContain('https://github.com/upstream/repo/pull/77')
+    expect(store.get(0)).toMatchObject({ pr: 12, status: 'idea', pull_requests: [
+      { repo: testRepository, number: 12 }, { repo: upstream, number: 77 },
+    ] })
+    expect(new RemoteEffects(testProjectDirectory(), todo.id!).list()[0]).toMatchObject({
+      state: 'linked', request: { repo: upstream },
+    })
+    expect(existsSync(getProjectDir(upstream))).toBe(false)
+  })
+
+  it('creates at an explicit target without a Todo or target project data', async () => {
+    const upstream = fixtureRepository('upstream/repo')
+    github.createPull.mockResolvedValue({ number: 77 })
+
+    const result = await prCreate('Fix bug', 'owner:fix/bug', 'preview', 'Details', false,
+      undefined, testRepository, upstream)
+
+    expect(result).toContain('https://github.com/upstream/repo/pull/77')
+    expect(github.createPull).toHaveBeenCalledWith('upstream', 'repo', 'Fix bug',
+      'owner:fix/bug', 'preview', 'Details', false)
+    expect(new TodoStore(testProjectDirectory()).list()).toEqual([])
+    expect(existsSync(join(testProjectDirectory(), '.operations'))).toBe(false)
+    expect(existsSync(getProjectDir(upstream))).toBe(false)
+  })
+
+  it('recovers upstream linkage persistence and preserves later associations on replay', async () => {
+    const dir = testProjectDirectory()
+    const store = new TodoStore(dir)
+    const todo = store.add({ ref: 'upstream-linkage', title: 'Task', type: 'bug' })
+    const upstream = fixtureRepository('upstream/repo')
+    store.update(0, { pr: 12 })
+    github.createPull.mockResolvedValue({ number: 77 })
+    const create = () => prCreate('Fix', 'owner:fix/bug', 'preview', 'Details', false,
+      todo.id, testRepository, upstream)
+    mkdirSync(join(dir, 'todos.yaml.tmp'))
+
+    await expect(create()).rejects.toThrow(/PR upstream\/repo#77 was created.*including target_repo/s)
+    expect(new RemoteEffects(dir, todo.id!).list()[0]?.state).toBe('received')
+    expect(store.get(0)).toMatchObject({ pr: 12 })
+    rmSync(join(dir, 'todos.yaml.tmp'), { recursive: true, force: true })
+    expect(await create()).toContain('Recovered PR **upstream/repo#77**')
+    expect(store.get(0)).toMatchObject({ pr: 12, status: 'idea', pull_requests: [
+      { repo: testRepository, number: 12 }, { repo: upstream, number: 77 },
+    ] })
+    await todoUpdate(todo.id!, { pr: 13 }, testRepository)
+    expect(await create()).toContain('Recovered PR **upstream/repo#77**')
+    expect(store.get(0)).toMatchObject({ pr: 13, status: 'idea', pull_requests: [
+      { repo: testRepository, number: 12 }, { repo: upstream, number: 77 },
+      { repo: testRepository, number: 13 },
+    ] })
+    expect(new RemoteEffects(dir, todo.id!).list()[0]?.state).toBe('linked')
+    expect(github.createPull).toHaveBeenCalledTimes(1)
+    expect(github.getRepoPulls).not.toHaveBeenCalled()
+  })
+
+  it('keeps distinct requests and associations for the same payload and PR number at different targets', async () => {
+    const dir = testProjectDirectory()
+    const store = new TodoStore(dir)
+    const todo = store.add({ ref: 'targets', title: 'Task', type: 'bug' })
+    const firstTarget = fixtureRepository('upstream/repo')
+    const secondTarget = fixtureRepository('other/repo')
+    github.createPull.mockResolvedValue({ number: 77 })
+    const create = (target: typeof testRepository) => prCreate('Fix', 'owner:fix/bug', 'preview',
+      'Details', false, todo.id, testRepository, target)
+
+    await create(firstTarget)
+    await create(secondTarget)
+    const effects = new RemoteEffects(dir, todo.id!).list()
+    expect(effects.map(effect => effect.request.repo)).toEqual([firstTarget, secondTarget])
+    expect(effects.every(effect => effect.state === 'linked')).toBe(true)
+    expect(effects[0]?.id).not.toBe(effects[1]?.id)
+    const before = readFileSync(join(dir, 'todos.yaml'))
+    expect(await create(firstTarget)).toContain('Recovered PR **upstream/repo#77**')
+    expect(readFileSync(join(dir, 'todos.yaml'))).toEqual(before)
+    expect(store.get(0)).toMatchObject({ pr: null, pull_requests: [
+      { repo: firstTarget, number: 77 }, { repo: secondTarget, number: 77 },
+    ] })
+    expect(github.createPull).toHaveBeenCalledTimes(2)
+    expect(existsSync(getProjectDir(firstTarget))).toBe(false)
+    expect(existsSync(getProjectDir(secondTarget))).toBe(false)
+  })
+
   it.each([
     { platform: 'gitlab', instance: 'https://code.example.com/gitlab', path: 'owner/repo' },
     { platform: 'github', instance: 'https://github.example.com', path: 'owner/repo' },
@@ -88,6 +187,112 @@ describe('prCreate', () => {
     expect(github.createPull).not.toHaveBeenCalled()
     expect(github.getRepoPulls).not.toHaveBeenCalled()
     expect(existsSync(directory)).toBe(false)
+  })
+
+  it.each([
+    { head: undefined, base: 'preview', error: /owner:branch/ },
+    { head: 'fix/bug', base: 'preview', error: /owner:branch/ },
+    { head: 'owner:fix/bug', base: undefined, error: /explicit target base/ },
+    { head: 'owner:fix/bug', base: 'preview branch', error: /explicit target base/ },
+  ])('rejects invalid cross-repository inputs before mutating the Todo', async ({ head, base, error }) => {
+    const dir = testProjectDirectory()
+    const store = new TodoStore(dir)
+    const todo = store.add({ ref: 'bug', title: 'Bug', type: 'bug' })
+    store.update(0, { branch: 'fix/bug' })
+    const before = readFileSync(join(dir, 'todos.yaml'))
+    const target = fixtureRepository('upstream/repo')
+
+    await expect(prCreate('Fix', head, base, undefined, false, todo.id, testRepository, target)).rejects.toThrow(error)
+    expect(readFileSync(join(dir, 'todos.yaml'))).toEqual(before)
+    expect(new RemoteEffects(dir, todo.id!).list()).toEqual([])
+    expect(github.createPull).not.toHaveBeenCalled()
+    expect(existsSync(getProjectDir(target))).toBe(false)
+  })
+
+  it('rejects unsupported targets and case aliases before changing the Todo', async () => {
+    const dir = testProjectDirectory()
+    const store = new TodoStore(dir)
+    const todo = store.add({ ref: 'bug', title: 'Bug', type: 'bug' })
+    const before = readFileSync(join(dir, 'todos.yaml'))
+    const targets = [
+      { platform: 'gitlab', instance: 'https://gitlab.com', path: 'upstream/repo' },
+      { platform: 'github', instance: 'https://github.example.com', path: 'upstream/repo' },
+      fixtureRepository('OWNER/Repo'),
+    ] as const
+
+    for (const target of targets) {
+      await expect(prCreate('Fix', 'owner:fix/bug', 'preview', undefined, false, todo.id, testRepository, target)).rejects.toThrow()
+      expect(existsSync(getProjectDir(target))).toBe(false)
+    }
+    expect(readFileSync(join(dir, 'todos.yaml'))).toEqual(before)
+    expect(new RemoteEffects(dir, todo.id!).list()).toEqual([])
+    expect(github.createPull).not.toHaveBeenCalled()
+  })
+
+  it('treats an explicit managed target as the same request as the omitted target', async () => {
+    const store = new TodoStore(testProjectDirectory())
+    const todo = store.add({ ref: 'same-target', title: 'Task', type: 'feature' })
+    store.update(0, { branch: 'feature/task' })
+    github.createPull.mockResolvedValue({ number: 73 })
+
+    await prCreate('Task', undefined, undefined, undefined, false, todo.id, testRepository)
+    const original = new RemoteEffects(testProjectDirectory(), todo.id!).list()[0]!
+    const replay = await prCreate('Task', undefined, undefined, undefined, false, todo.id, testRepository, testRepository)
+    expect(replay).toContain('Recovered PR')
+    expect(new RemoteEffects(testProjectDirectory(), todo.id!).list()).toEqual([original])
+    expect(store.get(0)?.pr).toBe(73)
+    expect(github.createPull).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers an upstream timeout at the target and fences other requests', async () => {
+    const dir = testProjectDirectory()
+    const store = new TodoStore(dir)
+    const todo = store.add({ ref: 'upstream-timeout', title: 'Task', type: 'bug' })
+    const upstream = fixtureRepository('upstream/repo')
+    github.createPull.mockRejectedValue(new Error('Connection lost after submission.'))
+    const create = () => prCreate('Task', 'owner:feature/task', 'preview', 'Content', false, todo.id, testRepository, upstream)
+    await expect(create()).rejects.toThrow('Connection lost')
+    const journal = new RemoteEffects(dir, todo.id!)
+    const effect = journal.list()[0]!
+    expect(effect.request.repo).toEqual(upstream)
+    expect(() => store.cancelTodo(todo.id!, 0, 'fixture:user-stop')).toThrow(/remote effects/i)
+    expect(() => store.activateExecution(0)).toThrow(/remote effects/i)
+    expect(() => store.delete(0, { force: true })).toThrow(/remote effects/i)
+    github.getRepoPulls.mockResolvedValue([])
+    await expect(create()).rejects.toThrow(/upstream\/repo.*remains unresolved/)
+    expect(github.getRepoPulls).toHaveBeenCalledWith('upstream', 'repo', 'all', 100)
+    await expect(prCreate('Task', 'owner:feature/task', 'preview', 'Content', false, todo.id,
+      testRepository)).rejects.toThrow(/unresolved remote effects/i)
+    await expect(prCreate('Task', 'owner:feature/task', 'preview', 'Content', false, todo.id,
+      testRepository, fixtureRepository('other/repo'))).rejects.toThrow(/unresolved remote effects/i)
+    github.getRepoPulls.mockResolvedValue([{ number: 101, body: `<!-- contribbot:pr-op ${effect.id} -->` }])
+    expect(await create()).toContain('Recovered PR **upstream/repo#101**')
+    expect(store.get(0)).toMatchObject({ pr: null, pull_requests: [{ repo: upstream, number: 101 }] })
+    expect(journal.list()[0]?.state).toBe('linked')
+    expect(github.createPull).toHaveBeenCalledTimes(1)
+  })
+
+  it('links a late upstream result after stop intent without changing the control or managed PR', async () => {
+    const store = new TodoStore(testProjectDirectory())
+    const todo = store.add({ ref: 'upstream-late', title: 'Task', type: 'feature' })
+    store.update(0, { pr: 12 })
+    const execution = store.activateExecution(0).execution
+    const upstream = fixtureRepository('upstream/repo')
+    let release!: (value: { number: number }) => void
+    github.createPull.mockReturnValue(new Promise(resolve => { release = resolve }))
+    const creating = prCreate('Task', 'owner:feature/task', 'preview', undefined, false, todo.id, testRepository, upstream)
+    await vi.waitFor(() => expect(github.createPull).toHaveBeenCalledTimes(1))
+    store.applyWorkflow(todo.id!, execution.id, { request_id: 'pause-upstream', expected_revision: 0,
+      command: { action: 'request_control', control_id: 'pause-upstream', kind: 'pause', decision: 'user:pause', note: 'Stop.' } })
+    release({ number: 91 })
+    await creating
+    expect(store.get(0)).toMatchObject({ status: 'active', pr: 12, pull_requests: [
+      { repo: testRepository, number: 12 }, { repo: upstream, number: 91 },
+    ] })
+    expect(currentTodoExecution(store.get(0)!)?.workflow?.control?.active_id).toBe('pause-upstream')
+    await expect(prCreate('Another', 'owner:feature/task', 'preview', undefined, false, todo.id, testRepository, upstream))
+      .rejects.toThrow(/control|pause/i)
+    expect(github.createPull).toHaveBeenCalledTimes(1)
   })
 
   it('reports remote PR success and a local-only recovery when linkage persistence fails', async () => {

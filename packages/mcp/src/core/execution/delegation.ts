@@ -31,6 +31,7 @@ const launchSchema = z.object({
 }).strict()
 const contentSchema = z.object({
   digest, executable: z.boolean(), encoding: z.enum(['utf8', 'base64']).nullable(), data: z.string().nullable(),
+  kind: z.literal('symlink').optional(),
 }).strict()
 const resultSchema = z.object({
   version: z.literal(1), launch: digest, host_observation: digest,
@@ -72,7 +73,8 @@ const integrationRecord = finishSchema.omit({ expected_revision: true }).extend(
 
 type Identity = z.infer<typeof identity>
 const reference = ({ digest, root, git_dir, common_dir }: Candidate) => ({ digest, root, git_dir, common_dir })
-const material = (file: Pick<CandidateFile, 'digest' | 'executable'> | undefined) => file?.digest ? { digest: file.digest, executable: file.executable } : null
+const material = (file: Pick<CandidateFile, 'digest' | 'executable' | 'kind'> | undefined) => file?.digest
+  ? { digest: file.digest, executable: file.executable, ...(file.kind === 'symlink' ? { kind: 'symlink' as const } : {}) } : null
 const materials = (candidate: Candidate) => Object.fromEntries(candidate.files.filter(file => file.digest)
   .map(file => [file.path, material(file)]))
 const index = (candidate: Candidate) => candidate.files.filter(file => file.index_mode)
@@ -104,16 +106,17 @@ function sameCandidate(actual: Candidate, expected: z.infer<typeof candidateRefe
 
 function bytes(candidate: Candidate, file: CandidateFile | undefined, disclose: boolean): z.infer<typeof contentSchema> | null {
   if (!file?.digest) return null
-  if (!disclose) return { digest: file.digest, executable: file.executable, encoding: null, data: null }
+  const kind = file.kind === 'symlink' ? { kind: 'symlink' as const } : {}
+  if (!disclose) return { digest: file.digest, executable: file.executable, encoding: null, data: null, ...kind }
   const content = readCandidateFile(candidate, file)
   const utf8 = content.toString('utf8')
   const encoding = Buffer.from(utf8).equals(content) ? 'utf8' : 'base64'
-  return { digest: file.digest, executable: file.executable, encoding, data: content.toString(encoding) }
+  return { digest: file.digest, executable: file.executable, encoding, data: content.toString(encoding), ...kind }
 }
 
 function checkContent(content: z.infer<typeof contentSchema> | null) {
   if (!content) return
-  if (!content.encoding || content.data === null
+  if ((content.kind === 'symlink' && content.executable) || !content.encoding || content.data === null
     || createHash('sha256').update(Buffer.from(content.data, content.encoding)).digest('hex') !== content.digest) {
     throw new Error('Returned candidate content is missing or inconsistent.')
   }
@@ -169,7 +172,7 @@ function verifyIntegration(result: z.infer<typeof resultSchema>, targetBase: Can
     if (!inScope(change.path, scope) || !isDeepStrictEqual(expected[change.path] ?? null, material(change.before ?? undefined))) {
       throw new Error('Delta baseline or scope is inconsistent.')
     }
-    if (change.after) expected[change.path] = { digest: change.after.digest, executable: change.after.executable }
+    if (change.after) expected[change.path] = material(change.after)!
     else delete expected[change.path]
   }
   if (!isDeepStrictEqual(materials(target), expected)) throw new Error('Integrated target does not match the exact reviewed delta.')

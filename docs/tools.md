@@ -141,7 +141,7 @@ MCP 启动不再强制 GitHub 登录；GitHub 认证仍在实际平台调用时�
 | `todo_detail` | 查看稳定 ID、当前执行与历史实现记录 | `item`, `repo` | 历史检查不代表当前候选通过 |
 | `todo_context` | 读取结构化 Todo、执行与版本 | `repo`, `todo_id`, `execution_id?` | 取消所需版本取 `todo.lifecycle_revision`，缺省为 0 |
 | `todo_progress` | 更新当前执行的 Phase、Next、阻塞项并追加 Evidence | `item`, `phase?`, `next?`, `blocked_on?`, `evidence?`, `repo` | managed 使用受管执行入口 |
-| `todo_update` | 更新 idea/backlog/active、追加 PR 关联、分支或笔记 | `item`, `status?`, `pr?`, `branch?`, `note?`, `repo` | 关联不改变主状态；不得绕过收尾或重新打开 |
+| `todo_update` | 更新 idea/backlog/active、追加 PR 关联、分支或笔记 | `item`, `status?`, `pr?`, `branch?`, `note?`, `repo` | `pr` 属于管理仓库；关联不改变主状态 |
 | `todo_done` | 结束执行但不归档；managed 要求完整 completion | `item`, `repo`, `completion?` | 完成不能绕过证据与安全收尾 |
 | `todo_cancel` | 明确取消未开工或非受管 Todo，不归档 | `repo`, `todo_id`, `expected_lifecycle_revision`, `decision` | 精确稳定 ID；不为取消创建执行 |
 | `todo_control` | 记录受管执行的暂停或取消请求 | `repo`, `todo_id`, `execution_id`, `request_id`, `expected_revision`, `command` | 请求不等于安全停止，仍需本地安顿或收尾 |
@@ -205,7 +205,7 @@ upstream_compact(upstream_repo={platform:"github", instance:"https://github.com"
 
 旧 Todo 状态 `pr_submitted` / `not_planned` 不再接受：`todo_update` 在写入前拒绝，
 存储读取也拒绝，不提供自动转换或旧状态读取兼容。上游条目的 `pr_submitted` 不受影响。
-PR 关联保留多条，旧单值 `pr` 仍兼容读取；这不表示兼容旧 Todo 状态。
+PR 关联保留多条，旧单值 `pr` 始终指管理仓库的 PR；这不表示兼容旧 Todo 状态。
 `todo_detail` 独立展示关联 PR 的 draft/open/closed/merged/unknown 与观察时间；
 最多查询 20 项、并发 4，失败或未读取明确显示 unknown，不持久化为验收证据。
 PR 合并不自动触发 Todo 完成、取消或归档。源码实现与验证范围见
@@ -259,9 +259,17 @@ PR 合并不自动触发 Todo 完成、取消或归档。源码实现与验证�
 |------|------|------|
 | `pr_list` | 搜索 PRs，支持 state/关键词过滤 | `repo`, `state?`, `query?` |
 | `pr_summary` | PR 摘要：author、status、变更文件、CI checks、reviews | `pr_number`, `repo` |
-| `pr_create` | 创建 PR，可追加 Todo 关联，保留多个 PR 且不改变主状态 | `title`, `head?`, `base?`, `body?`, `draft?`, `todo_item?`, `repo` |
+| `pr_create` | 创建 PR，可追加 Todo 关联，保留多个 PR 且不改变主状态 | `title`, `head?`, `base?`, `body?`, `draft?`, `todo_item?`, `repo`, `target_repo?` |
 | `pr_update` | 更新 PR（标题/描述/状态/草稿） | `pr_number`, `title?`, `body?`, `state?`, `draft?`, `repo` |
 | `pr_review_comments` | 列出 PR review 评论（含 ID、diff 上下文、内容） | `pr_number`, `repo` |
+
+`repo` 是已初始化的管理主体；`target_repo` 是完整的 PR 目标身份，省略时使用
+`repo`，不需要在本机初始化目标。目标不同时必须明确传入 `owner:branch` 格式的
+`head` 和目标 `base`；不得从 parent 或 tracking 推断。仅大小写不同的目标身份会被
+拒绝，需使用管理主体的精确身份。Todo 的旧 `pr` 数字仍属于管理主体，其他仓库的
+PR 以完整身份保存在关联列表。查看、更新或回复该 PR 时，各工具的 `repo` 指目标身份。
+传入 `todo_item` 才会在管理项目中登记请求日志；重放使用原始参数和目标。
+未关联 Todo 的创建及未登记的外部请求不在该日志的保护范围内。
 
 ### 通用（2 Tools）
 
