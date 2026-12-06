@@ -16,3 +16,13 @@ export function assertNoSymlinks(path: string): void {
     }
   }
 }
+
+const SAFE_SEGMENT = /^[\w][\w.\-]*$/
+
+export function validatePathSegment(segment: string): string {
+  const trimmed = segment.trim()
+  if (!trimmed || !SAFE_SEGMENT.test(trimmed)) {
+    throw new Error(`Invalid path segment: "${segment}"`)
+  }
+  return trimmed
+}

@@ -29,15 +29,7 @@ export function getProjectRoot(override?: string): string {
   return process.cwd()
 }
 
-const SAFE_SEGMENT = /^[\w][\w.\-]*$/
-
-export function validatePathSegment(segment: string): string {
-  const trimmed = segment.trim()
-  if (!trimmed || !SAFE_SEGMENT.test(trimmed)) {
-    throw new Error(`Invalid path segment: "${segment}"`)
-  }
-  return trimmed
-}
+export { validatePathSegment } from 'contribbot-core/storage/paths'
 
 export function getProjectDir(repository: RepositoryInput, dataRoot?: string): string {
   return projectDirectory(parseRepositoryInput(repository), dataRoot)
