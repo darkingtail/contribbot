@@ -89,6 +89,7 @@ function fixture(t) {
     const script = path.join(repo, 'scripts/dev-setup.mjs')
     if (!fs.existsSync(script)) {
       write(script, fs.readFileSync(path.join(repository, 'scripts/dev-setup.mjs'), 'utf8'))
+      fs.cpSync(path.join(repository, 'scripts/dev-hosts'), path.join(repo, 'scripts/dev-hosts'), { recursive: true })
       fs.symlinkSync(path.join(repository, 'node_modules'), rootModules,
         process.platform === 'win32' ? 'junction' : 'dir')
     }

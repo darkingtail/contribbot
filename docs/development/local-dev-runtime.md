@@ -12,7 +12,7 @@
 
 不要把已经发布到 npm 的 `contribbot-mcp@latest` 当作本地开发版本。
 
-## 一键接入 Codex
+## 一键接入 Codex / Claude Code
 
 首次在仓库根目录执行：
 
@@ -38,7 +38,44 @@ pnpm dev:check             # 检查配置/链接并实际探测源码执行入�
 pnpm test:dev-setup        # 隔离临时目录中的安装与恢复测试
 ```
 
-脚本只管理本机 Codex 的 contribbot 开发配置：
+### 宿主与使用副本（2026-12-06，包边界 K2）
+
+```bash
+pnpm dev:setup                                   # 默认只接入 Codex，行为与之前相同
+pnpm dev:setup --host claude-code                # 只接入 Claude Code
+pnpm dev:setup --host codex --host claude-code   # 同时接入；--host all 表示全部已知宿主
+pnpm dev:setup --checkout ../contribbot-use      # MCP 与 Skills 指向另一个 checkout
+```
+
+| 参数 | 作用 | 备注 |
+|------|------|------|
+| `--host <id>` | 选择宿主，可重复；`all` 为全部 | 已知宿主：`codex`、`claude-code`。默认 `codex`。`--check`、`--remove` 要传与 setup 相同的值 |
+| `--checkout <dir>` | 注册与链接指向该目录，而不是脚本所在仓库 | 目录必须是 contribbot 源码 checkout（根 `package.json` 的 name 为 `contribbot`），并已安装依赖 |
+
+每个宿主是 `scripts/dev-hosts/` 下的一个模块，共用同一套事务：先按快照规划，
+写前核对文件未被改动、备份、写后解析验证，任一宿主失败则全部回滚。
+新增宿主只加一个模块，不改事务逻辑。
+
+**使用副本**是固定在某个提交上的 git worktree，日常使用它，开发仍在主 checkout 进行，
+改代码不会影响正在使用的 MCP 和 Skills。用户级注册只有一份，所以同一时间只有一个
+checkout 生效；切换 checkout 时，旧链接按“旧副本”规则备份后再指向新目录。
+
+```bash
+git worktree add --detach ../contribbot-use main   # 在想使用的提交上建立副本
+cd ../contribbot-use && pnpm install && cd -       # 副本自己的依赖；node_modules 不随 Git 传递
+pnpm dev:setup --checkout ../contribbot-use --host all
+pnpm dev:check --checkout ../contribbot-use --host all
+```
+
+setup 会打印 `Checkout: <commit>`，有未提交改动时提示无法据此复现；把这一行记到当天进度里，
+出问题时就知道用的是哪个版本。升级副本：在副本中 `git checkout --detach <新提交>`、
+`pnpm install`，再运行 `dev:check`（新提交增加了 Skill 时改为再运行 setup）；
+MCP 进程需要重连或重启宿主。
+切回开发 checkout：在开发 checkout 里运行不带 `--checkout` 的 `pnpm dev:setup`。
+
+### Codex
+
+`--host codex`（默认）管理本机 Codex 的 contribbot 开发配置：
 
 - MCP：`$CODEX_HOME/config.toml`，未设置时为 `~/.codex/config.toml`。
   `contribbot` 改为当前 Node 的绝对路径 + 仓库内 `scripts/dev-mcp.mjs`，启用该服务。
@@ -59,7 +96,27 @@ pnpm test:dev-setup        # 隔离临时目录中的安装与恢复测试
   使用合成认证标记避免 GitHub 登录检查，不调用工具、不联网，不代表真实认证已通过。
 - 旧副本：检查上述目录和 `$CODEX_HOME/skills`，仅备份并移出 frontmatter
   `name` 与源码相同的 contribbot Skills，避免重复发现；无关 Skills 原样保留。
-- 不改 Claude Code、其他宿主或 contribbot 项目数据。仓库已不再提供 `.mcp.json`（2026-12-06，见包边界设计 D3），其他宿主需要手动注册下方的源码启动参数。
+- 不改未选择的宿主和 contribbot 项目数据。仓库已不再提供 `.mcp.json`（2026-12-06，见包边界设计 D3），
+  不在已知宿主列表中的宿主需要手动注册下方的源码启动参数。
+
+### Claude Code
+
+`--host claude-code` 管理本机 Claude Code 的 contribbot 开发配置：
+
+- MCP：用户级条目 `mcpServers.contribbot`，位于 `~/.claude.json`；设置 `CLAUDE_CONFIG_DIR`
+  时为 `$CLAUDE_CONFIG_DIR/.claude.json`。这是 `claude mcp add --scope user` 写入的同一位置
+  （Claude Code 2.1.300 实测）。写入 `{type: "stdio", command, args}`，保留原条目的 env 等字段，
+  其他 MCP 和 Claude Code 自己的状态字段原样保留。
+- Skills：`~/.claude/skills/contribbot-<目录名>`，或 `$CLAUDE_CONFIG_DIR/skills/...`。
+  两个宿主的 Skills 目录如果实际是同一个物理目录，只建立一套链接。
+- 拒绝：`contribbot` 是远程（url / 非 stdio）条目；`settings.json` 中启用了名称含
+  `contribbot` 的插件。不自动卸载插件。
+- 只提示不改：某个目录下的 local scope `contribbot` 条目（在那个目录里优先于用户级）；
+  checkout 内存在 `.mcp.json`。
+- **Claude Code 运行时会改写 `~/.claude.json`。** 先退出 Claude Code 再运行 setup；
+  若提示配置在规划后被改动，重新运行即可。完成后用 `dev:check` 确认，在 Claude Code 中用
+  `claude mcp get contribbot` 查看最终生效的启动路径与连接状态。
+- 只看 Claude Code 自身配置，不检查其他宿主的项目级或插件目录中的重复安装。
 
 当前命令针对本仓库已有 Skills，不自动清理将来被源码删除或重命名的 Skills。
 发现同名但归属不同的目标、无法识别的失效链接、HTTP MCP 或已启用的 contribbot
@@ -83,9 +140,11 @@ Skill 没有显示更新时也重启 Codex。正在进行的会话可能仍保�
 ~/.codex/contribbot-dev-backups/<时间-UUID>/<旧 Skill 目录>
 ~/.agents/contribbot-dev-backups/<时间-UUID>/<旧 Skill 目录>
 <contribbot 仓库>/.codex/contribbot-dev-backups/<时间-UUID>/config.toml
+~/.claude/contribbot-dev-backups/<时间-UUID>/.claude.json
+~/.claude/contribbot-dev-backups/<时间-UUID>/<旧 Skill 目录>
 ```
 
-设置 `CODEX_HOME` 时第一、二项随之改变。备份位于 Skills 扫描目录之外，setup 不自动清理。
+设置 `CODEX_HOME` 时第一、二项随之改变；设置 `CLAUDE_CONFIG_DIR` 时最后两项随之改变。备份位于 Skills 扫描目录之外，setup 不自动清理。
 如果 Skills 根目录被重定向到其他位置，旧副本备份放在实际 Skills 根目录的同级，
 保证目录移动不跨盘。移动前再次核对文件与链接身份，预览后发生变化则停止重算。
 配置通过 TOML 解析器保留值；需要更新时会重新序列化，注释和排版会被规范化，
@@ -93,7 +152,8 @@ Skill 没有显示更新时也重启 Codex。正在进行的会话可能仍保�
 
 安装中普通错误会撤回已经建立的链接、还原已经移走的副本；配置最后才替换。
 断电、强制终止或并发外部修改不保证自动恢复。脚本使用
-`$CODEX_HOME/.contribbot-dev-setup.lock` 防止两个 setup 同时运行；异常退出留下锁时，
+`~/.contribbot-dev-setup.lock`（2026-12-06 起，所有宿主共用一把锁；此前为
+`$CODEX_HOME/.contribbot-dev-setup.lock`）防止两个 setup 同时运行；异常退出留下锁时，
 先确认没有 setup 进程再移除该锁。
 
 需要恢复时，先退出 Codex，检查备份与执行后的配置是否又被修改：
@@ -110,7 +170,10 @@ Skill 没有显示更新时也重启 Codex。正在进行的会话可能仍保�
 pnpm dev:remove --dry-run       # 预览移除范围，不修改任何文件
 pnpm dev:remove                 # 备份、移除、验证，成功后清理本次配置备份
 pnpm dev:remove --keep-backups  # 移除并验证，但保留本次配置备份
+pnpm dev:remove --host all --checkout ../contribbot-use   # 与 setup 用相同的宿主和 checkout
 ```
+
+只移除指向**所选 checkout** 的条目和链接；指向其他 checkout 的保持原样并提示。
 
 移除不是恢复整份历史配置，也不是切回 npm 版本：
 
@@ -361,6 +424,11 @@ owner/repo 目录，也不初始化、修复或转换数据。同名跨实例项
 - Agent 测试使用独立的 `--basetemp`，避免本机默认 pytest 临时目录的权限问题。
 - 2026-10-02 的 Web v3 HTTP/API、桌面及手机尺寸浏览器交互检查已通过，
   使用合成临时 HOME；不代表用户实际数据验收或完整 schema 升级完成。
-- 开发安装命令会修改本机 Codex 配置并链接全局 Skills，但不实现自动进程热重载。
+- 开发安装命令会修改本机 Codex（及所选的 Claude Code）配置并链接全局 Skills，但不实现自动进程热重载。
+- 2026-12-06 K2（Linux 临时 HOME，非 macOS 实机）：安装测试 53 个通过；
+  在固定提交的 worktree 使用副本上 `--host all` 完成 setup → check → remove，
+  Claude Code 2.1.300 的 `claude mcp get contribbot` 显示用户级条目已连接，
+  移除后保留了 Claude Code 运行期间写入的字段。未验证：Claude Code 会话内是否发现
+  `~/.claude/skills` 下名称含冒号（如 `contribbot:todo`）的 Skills；macOS 实机运行。
 - CLI `init` 输出上下文，不会修改其他 AI 会话，也不会永久设置默认 repo。
 - 本地数据仍是真实的 `~/.contribbot` 数据；初始化可能创建配置，巡检会写本地审计文件。

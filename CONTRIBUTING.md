@@ -23,6 +23,7 @@ For source-based MCP, Skills, Agent, and Web UI debugging, see
 pnpm build        # Build MCP server
 pnpm dev          # Run MCP server with tsx (debug)
 pnpm dev:setup    # Link local MCP source and Skills into Codex (backs up old copies)
+                  # --host claude-code | --host all; --checkout <dir> for a pinned usage copy
 pnpm dev:check    # Check source links without changing configuration
 pnpm dev:remove   # Remove this checkout's dev registration; verify before cleaning config backups
 pnpm test         # Run tests

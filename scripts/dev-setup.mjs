@@ -5,15 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { spawnSync } from 'node:child_process'
-import { parse, stringify } from 'smol-toml'
 import { parse as parseYaml } from 'yaml'
+import { DEFAULT_HOSTS, HOSTS, selectHosts } from './dev-hosts/index.mjs'
+import { read, stat } from './dev-hosts/shared.mjs'
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const stat = (file) => {
-  try { return fs.lstatSync(file) }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error }
-}
-const read = (file) => stat(file) ? fs.readFileSync(file, 'utf8') : null
 
 function skillName(directory) {
   const content = read(path.join(directory, 'SKILL.md'))
@@ -38,35 +34,62 @@ function skillSnapshot(directory) {
   })
 }
 
-function prepareConfig(configPath, args, onlyExisting = false) {
-  if (stat(configPath)?.isSymbolicLink()) {
-    throw new Error(`Config is a symlink; update its owner explicitly: ${configPath}`)
+function physical(directory) {
+  try { return fs.realpathSync(directory) }
+  catch (error) { if (error.code === 'ENOENT') return path.resolve(directory); throw error }
+}
+
+/** The checkout every registration points at: this script's own, or `--checkout <dir>` (a usage copy). */
+export function assertCheckout(repo) {
+  let name
+  try { name = JSON.parse(read(path.join(repo, 'package.json')) ?? 'null')?.name }
+  catch { name = undefined }
+  if (name !== 'contribbot') throw new Error(`Not a contribbot source checkout: ${repo}`)
+}
+
+/** Commit and cleanliness of the checkout, so a trial can record exactly which version is in use. */
+export function describeCheckout(repo) {
+  const git = args => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true, shell: false })
+  const head = git(['rev-parse', '--verify', 'HEAD'])
+  if (head.error || head.status !== 0) return null
+  const status = git(['status', '--porcelain'])
+  const changes = status.status === 0 ? status.stdout.split('\n').filter(Boolean).length : null
+  return { commit: head.stdout.trim(), changes }
+}
+
+// Tests and callers may pass codexHome directly; it stands for $CODEX_HOME.
+function hostTargets({ home, env, codexHome, hosts }) {
+  const environment = codexHome ? { ...env, CODEX_HOME: path.resolve(codexHome) } : env
+  return selectHosts(hosts).map(host => ({ host, location: host.locate({ home, env: environment }) }))
+}
+
+// Hosts that share one physical Skills directory (for example a linked ~/.claude/skills) get one set of links.
+function skillRoots(targets) {
+  const roots = new Map()
+  for (const { location } of targets) {
+    const key = physical(location.skillRoot)
+    const root = roots.get(key)
+    if (root) root.scanRoots.push(...location.scanRoots)
+    else roots.set(key, { skillRoot: location.skillRoot, scanRoots: [...location.scanRoots] })
   }
-  const before = read(configPath)
-  const config = before === null ? {} : parse(before)
-  if (onlyExisting && !config.mcp_servers?.contribbot) {
-    return { configPath, config, before, after: before, configChanged: false, managed: false }
-  }
-  const entry = config.mcp_servers?.contribbot || {}
-  if ('url' in entry) throw new Error('contribbot is an HTTP MCP entry; refusing to replace it automatically.')
-  const desired = { ...entry, command: process.execPath, args, enabled: true }
-  const configChanged = !isDeepStrictEqual(entry, desired)
-  const next = { ...config, mcp_servers: { ...config.mcp_servers, contribbot: desired } }
-  const after = configChanged ? stringify(next) : before
-  if (!isDeepStrictEqual(parse(after), next)) throw new Error('TOML round-trip changed configuration values.')
-  return { configPath, config, before, after, configChanged, managed: true }
+  return [...roots.values()]
+}
+
+function codexFields(targets) {
+  const codex = targets.find(target => target.host.id === 'codex')
+  return codex ? { codexHome: codex.location.codexHome, configPath: codex.location.configPath } : {}
 }
 
 export function planSetup({
   repo = repository,
   home = os.homedir(),
-  codexHome = process.env.CODEX_HOME || path.join(home, '.codex'),
+  env = process.env,
+  codexHome,
+  hosts = DEFAULT_HOSTS,
 } = {}) {
   repo = path.resolve(repo)
-  codexHome = path.resolve(codexHome)
-  const skillRoot = path.join(path.resolve(home), '.agents', 'skills')
-  const legacyRoot = path.join(codexHome, 'skills')
-  const configPath = path.join(codexHome, 'config.toml')
+  home = path.resolve(home)
+  assertCheckout(repo)
   const args = [path.join(repo, 'scripts/dev-mcp.mjs')]
   const sourceLaunch = path.join(repo, 'scripts/source-launch.mjs')
   const sourceFiles = [
@@ -84,66 +107,69 @@ export function planSetup({
   for (const file of [launcher, entry, path.join(repo, 'packages/mcp/tsconfig.json'), path.join(repo, 'scripts/source-condition.mjs'), sourceLaunch]) {
     if (!stat(file)?.isFile()) throw new Error(`Missing execution helper file: ${file}. Restore the current source checkout.`)
   }
-  const execution = {
-    mode: 'source', launcher, entry,
-    installed: path.join(skillRoot, 'contribbot-todo/scripts/contribbot-exec.mjs'),
-  }
+  const execution = { mode: 'source', launcher, entry }
   const runner = {
     mode: 'source',
     launcher: path.join(repo, 'skills/consult/scripts/contribbot-run.mjs'),
     entry: path.join(repo, 'packages/runner/src/cli.ts'),
-    installed: path.join(skillRoot, 'contribbot-consult/scripts/contribbot-run.mjs'),
   }
   for (const file of [runner.launcher, runner.entry, path.join(repo, 'packages/runner/tsconfig.json'), sourceLaunch]) {
     if (!stat(file)?.isFile()) throw new Error(`Missing Runner helper file: ${file}. Restore the current source checkout.`)
   }
-  // Validate semantic preservation before touching the user's configuration.
-  const globalConfig = prepareConfig(configPath, args)
-  const localPath = path.join(repo, '.codex', 'config.toml')
-  const localConfig = localPath === configPath ? null : prepareConfig(localPath, args, true)
-  const layers = [globalConfig, localConfig].filter(Boolean)
-  const configs = layers.filter(item => item.managed)
-  const { before, after, configChanged } = globalConfig
+  const mcp = { command: process.execPath, args }
+  // Every host validates and prepares its configuration before anything is touched.
+  const targets = hostTargets({ home, env, codexHome, hosts })
+  const hostPlans = targets.map(({ host, location }) => host.planRegister({ repo, location, mcp }))
+  const configs = hostPlans.flatMap(plan => plan.configs)
+  const warnings = hostPlans.flatMap(plan => plan.warnings)
 
-  const skills = fs.readdirSync(path.join(repo, 'skills'), { withFileTypes: true })
+  const sources = fs.readdirSync(path.join(repo, 'skills'), { withFileTypes: true })
     .filter(item => item.isDirectory())
     .map(item => {
       const source = path.join(repo, 'skills', item.name)
       const name = skillName(source)
       if (name !== `contribbot:${item.name}`) throw new Error(`Unexpected skill identity: ${source}`)
-      return { source, name, destination: path.join(skillRoot, `contribbot-${item.name}`) }
+      return { source, name, directory: `contribbot-${item.name}` }
     })
-  if (!skills.length) throw new Error('No source skills found.')
+  if (!sources.length) throw new Error('No source skills found.')
 
+  const roots = skillRoots(targets)
+  execution.installed = path.join(roots[0].skillRoot, 'contribbot-todo/scripts/contribbot-exec.mjs')
+  runner.installed = path.join(roots[0].skillRoot, 'contribbot-consult/scripts/contribbot-run.mjs')
+  const skills = []
   const moves = new Set()
   const links = []
-  for (const skill of skills) {
-    if (!linkedTo(skill.destination, skill.source)) {
-      if (stat(skill.destination)) {
-        if (skillName(skill.destination) !== skill.name) {
-          throw new Error(`Unrelated or unreadable skill at ${skill.destination}; leaving it untouched.`)
-        }
-        moves.add(skill.destination)
-      }
-      links.push(skill)
-    }
-  }
-  // Discover copies by frontmatter identity, not generic directory names like "init".
-  const known = new Map(skills.map(skill => [skill.name, skill]))
   const scannedRoots = new Set()
-  for (const root of new Set([skillRoot, legacyRoot])) {
-    if (!stat(root)) continue
-    const physicalRoot = fs.realpathSync(root)
-    if (scannedRoots.has(physicalRoot)) continue
-    scannedRoots.add(physicalRoot)
-    for (const item of fs.readdirSync(root, { withFileTypes: true })) {
-      if (item.name.startsWith('.') || (!item.isDirectory() && !item.isSymbolicLink())) continue
-      const directory = path.join(root, item.name)
-      let name
-      try { name = skillName(directory) }
-      catch { continue } // An unrelated malformed skill must not be modified.
-      const skill = known.get(name)
-      if (skill && directory !== skill.destination) moves.add(directory)
+  for (const root of roots) {
+    const rootSkills = sources.map(({ source, name, directory }) => ({ source, name, destination: path.join(root.skillRoot, directory) }))
+    skills.push(...rootSkills)
+    for (const skill of rootSkills) {
+      if (!linkedTo(skill.destination, skill.source)) {
+        if (stat(skill.destination)) {
+          if (skillName(skill.destination) !== skill.name) {
+            throw new Error(`Unrelated or unreadable skill at ${skill.destination}; leaving it untouched.`)
+          }
+          moves.add(skill.destination)
+        }
+        links.push(skill)
+      }
+    }
+    // Discover copies by frontmatter identity, not generic directory names like "init".
+    const known = new Map(rootSkills.map(skill => [skill.name, skill]))
+    for (const scanRoot of new Set(root.scanRoots)) {
+      if (!stat(scanRoot)) continue
+      const physicalRoot = fs.realpathSync(scanRoot)
+      if (scannedRoots.has(physicalRoot)) continue
+      scannedRoots.add(physicalRoot)
+      for (const item of fs.readdirSync(scanRoot, { withFileTypes: true })) {
+        if (item.name.startsWith('.') || (!item.isDirectory() && !item.isSymbolicLink())) continue
+        const directory = path.join(scanRoot, item.name)
+        let name
+        try { name = skillName(directory) }
+        catch { continue } // An unrelated malformed skill must not be modified.
+        const skill = known.get(name)
+        if (skill && directory !== skill.destination) moves.add(directory)
+      }
     }
   }
   for (const directory of moves) {
@@ -158,18 +184,9 @@ export function planSetup({
       }
     }
   }
-  const warnings = []
-  for (const { config, configPath: file } of layers) {
-    for (const [name, plugin] of Object.entries(config.plugins || {})) {
-      if (name.toLowerCase().includes('contribbot') && plugin.enabled !== false) {
-        throw new Error(`Enabled contribbot plugin (${name}) in ${file} may duplicate the dev runtime. Disable it first.`)
-      }
-    }
-    if (config.skills) warnings.push(`Existing [skills] settings in ${file} are preserved; check for disabled or separately registered contribbot skills.`)
-  }
   return {
-    repo, codexHome, configPath, before, after, configChanged, skills, configs, execution, runner,
-    mcp: { command: process.execPath, args },
+    repo, home, hosts: targets.map(target => target.host), ...codexFields(targets),
+    skills, configs, execution, runner, mcp,
     moves: [...moves], links, warnings,
     snapshots: new Map([...moves].map(directory => [directory, skillSnapshot(directory)])),
     changed: configs.some(item => item.configChanged) || moves.size > 0 || links.length > 0,
@@ -243,43 +260,23 @@ export function probeRunner(runner, { cwd = process.cwd(), timeout = 15_000 } = 
 export function planRemove({
   repo = repository,
   home = os.homedir(),
-  codexHome = process.env.CODEX_HOME || path.join(home, '.codex'),
+  env = process.env,
+  codexHome,
+  hosts = DEFAULT_HOSTS,
 } = {}) {
   repo = path.resolve(repo)
-  codexHome = path.resolve(codexHome)
+  home = path.resolve(home)
+  const targets = hostTargets({ home, env, codexHome, hosts })
   const configs = []
   const warnings = []
-  const expectedArgs = [
-    path.join(repo, 'packages/mcp/node_modules/tsx/dist/cli.mjs'),
-    path.join(repo, 'packages/mcp/src/mcp/index.ts'),
-  ]
-  for (const configPath of new Set([path.join(codexHome, 'config.toml'), path.join(repo, '.codex/config.toml')])) {
-    if (stat(configPath)?.isSymbolicLink()) throw new Error(`Config is a symlink: ${configPath}`)
-    const before = read(configPath)
-    if (before === null) continue
-    const config = parse(before)
-    const entry = config.mcp_servers?.contribbot
-    if (!entry) continue
-    const paths = entry.args?.[0] === '--conditions=contribbot-source' ? entry.args.slice(1) : entry.args
-    const ownsPaths = expected => Array.isArray(paths) && paths.length === expected.length
-      && paths.every((arg, index) => typeof arg === 'string' && path.isAbsolute(arg)
-        && path.resolve(arg) === expected[index])
-    const bootstrap = Array.isArray(entry.args) && entry.args.length === 1
-      && ownsPaths([path.join(repo, 'scripts/dev-mcp.mjs')])
-    if (entry.url || (!bootstrap && !ownsPaths(expectedArgs))) {
-      warnings.push(`Preserved MCP not pointing to this checkout: ${configPath}`)
-      continue
-    }
-    const next = { ...config, mcp_servers: { ...config.mcp_servers } }
-    delete next.mcp_servers.contribbot
-    if (!Object.keys(next.mcp_servers).length) delete next.mcp_servers
-    const after = stringify(next)
-    if (!isDeepStrictEqual(parse(after), next)) throw new Error('TOML round-trip changed configuration values.')
-    configs.push({ configPath, before, after, configChanged: true })
+  for (const { host, location } of targets) {
+    const plan = host.planUnregister({ repo, location })
+    configs.push(...plan.configs)
+    warnings.push(...plan.warnings)
   }
   const removals = []
-  const root = path.join(path.resolve(home), '.agents/skills')
-  if (stat(root)) {
+  for (const { skillRoot: root } of skillRoots(targets)) {
+    if (!stat(root)) continue
     for (const item of fs.readdirSync(root, { withFileTypes: true })) {
       if (!item.name.startsWith('contribbot-')) continue
       const destination = path.join(root, item.name)
@@ -293,7 +290,8 @@ export function planRemove({
     }
   }
   return {
-    repo, codexHome, configs, warnings, removals, moves: [], links: [],
+    repo, home, hosts: targets.map(target => target.host), ...codexFields(targets),
+    configs, warnings, removals, moves: [], links: [],
     snapshots: new Map(),
     removalSnapshots: new Map(removals.map(({ destination }) => {
       const info = fs.lstatSync(destination)
@@ -305,8 +303,9 @@ export function planRemove({
 
 export function applySetup(plan) {
   if (!plan.changed) return []
-  fs.mkdirSync(plan.codexHome, { recursive: true })
-  const lock = path.join(plan.codexHome, '.contribbot-dev-setup.lock')
+  // One lock for every host, so two setups never interleave across Codex and Claude Code files.
+  fs.mkdirSync(plan.home, { recursive: true })
+  const lock = path.join(plan.home, '.contribbot-dev-setup.lock')
   const lockFd = fs.openSync(lock, 'wx', 0o600)
   const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID()}`
   const undo = []
@@ -315,6 +314,7 @@ export function applySetup(plan) {
   const tempFiles = new Set()
   const writeConfig = (configPath, content) => {
     const temp = `${configPath}.${id}.tmp`
+    fs.mkdirSync(path.dirname(configPath), { recursive: true })
     fs.writeFileSync(temp, content, { flag: 'wx', mode: 0o600 })
     tempFiles.add(temp)
     fs.renameSync(temp, configPath)
@@ -332,7 +332,7 @@ export function applySetup(plan) {
     for (const directory of plan.moves) assertUnchanged(directory)
     for (const config of plan.configs) {
       if (config.configChanged && config.before !== null) {
-        const backup = path.join(path.dirname(config.configPath), 'contribbot-dev-backups', id, 'config.toml')
+        const backup = path.join(config.backupDir, 'contribbot-dev-backups', id, config.backupName)
         fs.mkdirSync(path.dirname(backup), { recursive: true, mode: 0o700 })
         fs.writeFileSync(backup, config.before, { flag: 'wx', mode: 0o600 })
         backups.push(backup)
@@ -388,7 +388,7 @@ export function applySetup(plan) {
     // Verify all postimages before treating the transaction as successful.
     for (const config of plan.configs) {
       const actual = read(config.configPath)
-      if (actual !== config.after || !isDeepStrictEqual(parse(actual), parse(config.after))) {
+      if (actual !== config.after || !isDeepStrictEqual(config.parse(actual), config.parse(config.after))) {
         throw new Error(`Config verification failed: ${config.configPath}`)
       }
     }
@@ -424,18 +424,48 @@ export function applySetup(plan) {
   }
 }
 
-function main() {
-  const flags = process.argv.slice(2)
-  if (flags.some(flag => !['--check', '--dry-run', '--remove', '--keep-backups'].includes(flag))
-    || new Set(flags).size !== flags.length
-    || (flags.includes('--check') && flags.some(flag => flag !== '--check'))
-    || (flags.includes('--keep-backups') && !flags.includes('--remove'))) {
-    throw new Error('Usage: node scripts/dev-setup.mjs [--check | --dry-run | --remove [--dry-run] [--keep-backups]]')
+const USAGE = 'Usage: node scripts/dev-setup.mjs [--checkout <dir>] [--host <id>]... '
+  + '[--check | --dry-run | --remove [--dry-run] [--keep-backups]]\n'
+  + `Hosts: ${HOSTS.map(host => host.id).join(', ')}, all (default: ${DEFAULT_HOSTS.join(', ')}). `
+  + 'Pass the same --host values to --check and --remove that setup used.'
+
+export function parseArguments(argv) {
+  const flags = new Set()
+  const hosts = []
+  let checkout
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index]
+    if (argument === '--checkout' || argument === '--host') {
+      const value = argv[++index]
+      if (!value || value.startsWith('--')) throw new Error(USAGE)
+      if (argument === '--host') hosts.push(value)
+      else if (checkout !== undefined) throw new Error(USAGE)
+      else checkout = path.resolve(value)
+    }
+    else if (['--check', '--dry-run', '--remove', '--keep-backups'].includes(argument) && !flags.has(argument)) {
+      flags.add(argument)
+    }
+    else throw new Error(USAGE)
   }
-  const removing = flags.includes('--remove')
-  const plan = removing ? planRemove() : planSetup()
-  plan.cleanupConfigBackups = removing && !flags.includes('--keep-backups')
+  if ((flags.has('--check') && flags.size > 1) || (flags.has('--keep-backups') && !flags.has('--remove'))) {
+    throw new Error(USAGE)
+  }
+  return { flags, hosts: hosts.length ? hosts : DEFAULT_HOSTS, checkout }
+}
+
+function main() {
+  const { flags, hosts, checkout } = parseArguments(process.argv.slice(2))
+  const removing = flags.has('--remove')
+  const options = { hosts, ...(checkout ? { repo: checkout } : {}) }
+  const plan = removing ? planRemove(options) : planSetup(options)
+  plan.cleanupConfigBackups = removing && !flags.has('--keep-backups')
+  const labels = plan.hosts.map(host => host.label).join(', ')
   console.log(`Repository: ${plan.repo}`)
+  const version = describeCheckout(plan.repo)
+  if (!version) console.log('Checkout: not a Git checkout; the version in use cannot be recorded.')
+  else if (version.changes === 0) console.log(`Checkout: ${version.commit} (clean)`)
+  else console.warn(`Warning: checkout ${version.commit} has ${version.changes ?? 'unknown'} uncommitted change(s); the version in use is not pinned to that commit.`)
+  console.log(`Hosts: ${labels}`)
   for (const config of plan.configs) console.log(`MCP: ${removing ? 'REMOVE contribbot' : config.configChanged ? 'UPDATE' : 'OK'} ${config.configPath}`)
   for (const skill of plan.skills || []) {
     console.log(`Skill: ${plan.links.includes(skill) ? 'LINK' : 'OK'} ${skill.destination} -> ${skill.source}`)
@@ -445,7 +475,7 @@ function main() {
   for (const warning of plan.warnings) console.warn(`Warning: ${warning}`)
   if (plan.execution) console.log(`Execution helper: SOURCE ${plan.execution.installed} -> ${plan.execution.entry}`)
   if (plan.runner) console.log(`Runner helper: SOURCE ${plan.runner.installed} -> ${plan.runner.entry}`)
-  if (!removing && !flags.includes('--dry-run')) {
+  if (!removing && !flags.has('--dry-run')) {
     probeExecution(plan.execution)
     probeRunner(plan.runner)
     probeMcp(plan.mcp)
@@ -453,21 +483,21 @@ function main() {
     console.log('Runner helper: startup/schema OK (not an advisor invocation or task acceptance).')
     console.log('MCP: source initialize OK (no GitHub auth verification, network request or runtime activation).')
   }
-  if (flags.includes('--check')) {
+  if (flags.has('--check')) {
     console.log(plan.changed ? 'Out of date. Run pnpm dev:setup.' : 'MCP/Skill paths point to source; Todo and Runner source helpers start successfully.')
     process.exitCode = plan.changed ? 1 : 0
     return
   }
-  if (flags.includes('--dry-run')) return
-  if (plan.configs.some(item => item.configChanged)) console.log('TOML formatting/comments will be normalized; original config is backed up.')
+  if (flags.has('--dry-run')) return
+  if (plan.configs.some(item => item.configChanged)) console.log('Config formatting/comments will be normalized; original configs are backed up.')
   for (const backup of applySetup(plan)) console.log(`Backup: ${backup}`)
   if (removing) {
     console.log('Removal verified. Only matching development entries and links were removed; other installs were preserved.')
     console.log(plan.cleanupConfigBackups ? 'Config backup cleanup attempted after verification; any retained paths are listed above. Historical backups are untouched.' : 'Config backups retained.')
-    console.log('Restart Codex to unload the removed development runtime.')
+    console.log(`Restart ${labels} to unload the removed development runtime.`)
     return
   }
-  console.log('Ready. Reconnect MCP or restart Codex to load source changes in existing sessions.')
+  console.log(`Ready. Reconnect MCP or restart ${labels} to load source changes in existing sessions.`)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

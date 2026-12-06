@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'smol-toml'
-import { planSetup, planRemove, applySetup } from './dev-setup.mjs'
+import { planSetup, planRemove, applySetup, parseArguments } from './dev-setup.mjs'
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contribbot-dev-'))
@@ -380,4 +380,152 @@ test('remove preserves unrelated TOML datetime values', t => {
   applySetup(planRemove(f))
   const after = parse(fs.readFileSync(f.configPath, 'utf8'))
   assert.deepEqual(after.custom, before.custom)
+})
+
+// Package boundary K2 (docs/plans/2026-12-06-package-boundary-design.md §4.2–4.3): registrations can
+// point at a usage copy, and each host is one module. Claude Code tests pass an explicit env so a
+// real CLAUDE_CONFIG_DIR in the test environment is never read or written.
+const claudeOnly = f => ({ ...f, env: {}, hosts: ['claude-code'] })
+const claudeJson = f => path.join(f.home, '.claude.json')
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+
+function copyCheckout(f, name) {
+  const copy = path.join(path.dirname(f.repo), name)
+  fs.cpSync(f.repo, copy, { recursive: true })
+  return copy
+}
+
+test('setup and removal follow the chosen checkout; switching relinks and backs up the previous links', t => {
+  const f = fixture(t)
+  const copy = copyCheckout(f, 'usage copy')
+  applySetup(planSetup(f))
+  const switched = planSetup({ ...f, repo: copy })
+  assert.equal(switched.moves.length, 3)
+  assert.ok(switched.moves.every(directory => fs.lstatSync(directory).isSymbolicLink()))
+  applySetup(switched)
+  assert.deepEqual(parse(fs.readFileSync(f.configPath, 'utf8')).mcp_servers.contribbot.args, [path.join(copy, 'scripts/dev-mcp.mjs')])
+  assert.equal(fs.realpathSync(f.destination), fs.realpathSync(path.join(copy, 'skills/init')))
+  assert.equal(planSetup({ ...f, repo: copy }).changed, false)
+
+  const other = planRemove(f)
+  assert.equal(other.changed, false)
+  assert.equal(other.warnings.length, 4)
+  applySetup(planRemove({ ...f, repo: copy }))
+  assert.equal(parse(fs.readFileSync(f.configPath, 'utf8')).mcp_servers?.contribbot, undefined)
+  assert.equal(fs.existsSync(f.destination), false)
+})
+
+test('setup refuses a directory that is not a contribbot checkout', t => {
+  const f = fixture(t)
+  f.write(path.join(f.repo, 'package.json'), '{"name":"something-else"}')
+  assert.throws(() => planSetup(f), /Not a contribbot source checkout/)
+})
+
+test('Claude Code registers a user-scope stdio entry, preserving other state, and removes only its own', t => {
+  const f = fixture(t)
+  const file = claudeJson(f)
+  f.write(file, JSON.stringify({ numStartups: 3, mcpServers: { other: { type: 'stdio', command: 'keep' }, contribbot: { type: 'stdio', command: 'npx', args: ['-y', 'contribbot-mcp@latest'], env: { KEEP: '1' } } } }))
+  const plan = planSetup(claudeOnly(f))
+  assert.deepEqual(plan.hosts.map(host => host.id), ['claude-code'])
+  assert.equal(plan.configPath, undefined)
+  const backups = applySetup(plan)
+  const config = readJson(file)
+  assert.equal(config.numStartups, 3)
+  assert.equal(config.mcpServers.other.command, 'keep')
+  assert.deepEqual(config.mcpServers.contribbot, {
+    type: 'stdio', command: process.execPath, args: [path.join(f.repo, 'scripts/dev-mcp.mjs')], env: { KEEP: '1' },
+  })
+  const backup = backups.find(item => item.endsWith('.claude.json'))
+  assert.ok(backup.startsWith(path.join(f.home, '.claude', 'contribbot-dev-backups')))
+  const links = path.join(f.home, '.claude/skills/contribbot-init')
+  assert.equal(fs.realpathSync(links), fs.realpathSync(f.source))
+  assert.equal(fs.existsSync(f.destination), false, 'Codex skills are untouched when only Claude Code is selected')
+  assert.equal(planSetup(claudeOnly(f)).changed, false)
+
+  applySetup(planRemove(claudeOnly(f)))
+  assert.deepEqual(readJson(file), { numStartups: 3, mcpServers: { other: { type: 'stdio', command: 'keep' } } })
+  assert.equal(fs.existsSync(links), false)
+  assert.equal(planRemove(claudeOnly(f)).changed, false)
+})
+
+test('CLAUDE_CONFIG_DIR moves the Claude Code config, skills and backups', t => {
+  const f = fixture(t)
+  const dir = path.join(f.home, 'claude-config')
+  const plan = planSetup({ ...f, env: { CLAUDE_CONFIG_DIR: dir }, hosts: ['claude-code'] })
+  assert.deepEqual(plan.configs.map(config => config.configPath), [path.join(dir, '.claude.json')])
+  applySetup(plan)
+  assert.ok(readJson(path.join(dir, '.claude.json')).mcpServers.contribbot)
+  assert.ok(fs.existsSync(path.join(dir, 'skills/contribbot-init/SKILL.md')))
+  assert.equal(fs.existsSync(claudeJson(f)), false)
+})
+
+test('Claude Code refuses remote entries and enabled plugins, and warns about shadowing entries', t => {
+  const f = fixture(t)
+  f.write(claudeJson(f), JSON.stringify({ mcpServers: { contribbot: { type: 'http', url: 'http://localhost:9999' } } }))
+  assert.throws(() => planSetup(claudeOnly(f)), /remote MCP entry/)
+  f.write(claudeJson(f), JSON.stringify({ projects: { '/somewhere': { mcpServers: { contribbot: { command: 'npx' } } } } }))
+  f.write(path.join(f.home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'contribbot@contribbot': true } }))
+  assert.throws(() => planSetup(claudeOnly(f)), /plugin/)
+  f.write(path.join(f.home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'contribbot@contribbot': false } }))
+  f.write(path.join(f.repo, '.mcp.json'), '{}')
+  const warnings = planSetup(claudeOnly(f)).warnings
+  assert.equal(warnings.length, 2)
+  assert.match(warnings[0], /local-scope contribbot MCP for \/somewhere/)
+  assert.match(warnings[1], /\.mcp\.json/)
+  f.write(claudeJson(f), '{not json')
+  assert.throws(() => planSetup(claudeOnly(f)), /Invalid Claude Code config/)
+})
+
+test('Claude Code removal preserves an entry that belongs to another installation', t => {
+  const f = fixture(t)
+  f.write(claudeJson(f), JSON.stringify({ mcpServers: { contribbot: { type: 'stdio', command: 'node', args: ['/elsewhere/scripts/dev-mcp.mjs'] } } }))
+  const plan = planRemove(claudeOnly(f))
+  assert.equal(plan.changed, false)
+  assert.equal(plan.warnings.length, 1)
+})
+
+test('every host in one transaction: a later host failure rolls back the earlier host', t => {
+  const f = fixture(t)
+  f.skill(f.legacy)
+  const codexBefore = fs.readFileSync(f.configPath, 'utf8')
+  const plan = planSetup({ ...f, env: {}, hosts: ['all'] })
+  assert.deepEqual(plan.hosts.map(host => host.id), ['codex', 'claude-code'])
+  const rename = fs.renameSync
+  const mock = t.mock.method(fs, 'renameSync', (source, destination) => {
+    if (destination === claudeJson(f)) throw new Error('simulated Claude Code write failure')
+    return rename(source, destination)
+  })
+  syncBuiltinESMExports()
+  try { assert.throws(() => applySetup(plan), /simulated/) }
+  finally { mock.mock.restore(); syncBuiltinESMExports() }
+  assert.equal(fs.readFileSync(f.configPath, 'utf8'), codexBefore)
+  assert.equal(fs.existsSync(claudeJson(f)), false)
+  assert.ok(fs.existsSync(f.legacy))
+  assert.equal(fs.existsSync(f.destination), false)
+  assert.equal(fs.existsSync(path.join(f.home, '.claude/skills/contribbot-init')), false)
+  assert.equal(fs.existsSync(path.join(f.home, '.contribbot-dev-setup.lock')), false)
+})
+
+test('hosts sharing one physical skills directory get a single set of links', t => {
+  const f = fixture(t)
+  fs.mkdirSync(path.join(f.home, '.agents/skills'), { recursive: true })
+  fs.mkdirSync(path.join(f.home, '.claude'), { recursive: true })
+  fs.symlinkSync(path.join(f.home, '.agents/skills'), path.join(f.home, '.claude/skills'), process.platform === 'win32' ? 'junction' : 'dir')
+  const plan = planSetup({ ...f, env: {}, hosts: ['codex', 'claude-code'] })
+  assert.equal(plan.links.length, 3)
+  applySetup(plan)
+  assert.equal(planSetup({ ...f, env: {}, hosts: ['codex', 'claude-code'] }).changed, false)
+  assert.equal(planRemove({ ...f, env: {}, hosts: ['all'] }).removals.length, 3)
+})
+
+test('command line: checkout and hosts are explicit, defaults keep the previous Codex-only behavior', () => {
+  assert.deepEqual(parseArguments([]).hosts, ['codex'])
+  const parsed = parseArguments(['--checkout', 'relative/copy', '--host', 'codex', '--host', 'claude-code', '--dry-run'])
+  assert.equal(parsed.checkout, path.resolve('relative/copy'))
+  assert.deepEqual(parsed.hosts, ['codex', 'claude-code'])
+  assert.deepEqual([...parsed.flags], ['--dry-run'])
+  for (const argv of [['--checkout'], ['--host', '--dry-run'], ['--checkout', 'a', '--checkout', 'b'], ['--check', '--dry-run'], ['--keep-backups'], ['--unknown']]) {
+    assert.throws(() => parseArguments(argv), /Usage/, argv.join(' '))
+  }
+  assert.throws(() => planSetup({ hosts: ['cursor'] }), /Unknown host "cursor"/)
 })
