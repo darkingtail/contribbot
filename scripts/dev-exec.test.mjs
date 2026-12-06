@@ -40,6 +40,7 @@ function fixture(t) {
     }}))`)
   write(path.join(repo, 'scripts/source-condition.mjs'), fs.readFileSync(path.join(repository, 'scripts/source-condition.mjs'), 'utf8'))
   write(path.join(repo, 'scripts/dev-mcp.mjs'), fs.readFileSync(path.join(repository, 'scripts/dev-mcp.mjs'), 'utf8'))
+  write(path.join(repo, 'scripts/source-launch.mjs'), fs.readFileSync(path.join(repository, 'scripts/source-launch.mjs'), 'utf8'))
   write(path.join(repo, 'packages/runner/package.json'), '{"name":"contribbot-runner","type":"module"}')
   write(path.join(repo, 'packages/runner/tsconfig.json'), '{"compilerOptions":{"target":"ES2022","module":"ESNext"}}')
   write(path.join(repo, 'packages/runner/src/cli.ts'), `console.log(JSON.stringify({

@@ -6,7 +6,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const ts = createRequire(resolve(root, 'packages/mcp/package.json'))('typescript')
+const ts = createRequire(resolve(root, 'package.json'))('typescript')
 const packages = new Map(readdirSync(resolve(root, 'packages'), { withFileTypes: true })
   .filter(entry => entry.isDirectory() && entry.name !== 'agent')
   .map(entry => {
@@ -91,13 +91,18 @@ test('boundary parser covers static, type, re-export, dynamic and require import
   assert.deepEqual(dependencyPath(edges, 'mcp', new Set(['runtime'])), ['mcp', 'adapter', 'runtime'])
 })
 
+// The local app API package (docs/plans/2026-12-05-local-app-api-design.md) is a thin HTTP
+// shell over core. Its rule applies as soon as packages/app-server exists.
+const APP_SERVER = 'contribbot-app-server'
+
 for (const [name, forbidden] of [
-  ['contribbot-mcp', ['contribbot-runner', 'contribbot-agent-runtime']],
-  ['contribbot-core', ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime']],
-  ['contribbot-agent-runtime', ['contribbot-mcp', 'contribbot-core', 'contribbot-runner']],
-  ['contribbot-runner', ['contribbot-mcp']],
-  ['contribbot-web', ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime']],
-  ['contribbot-platform', ['contribbot-mcp', 'contribbot-core', 'contribbot-runner', 'contribbot-agent-runtime']],
+  ['contribbot-mcp', ['contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
+  ['contribbot-core', ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
+  ['contribbot-agent-runtime', ['contribbot-mcp', 'contribbot-core', 'contribbot-runner', APP_SERVER]],
+  ['contribbot-runner', ['contribbot-mcp', APP_SERVER]],
+  ['contribbot-web', ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
+  ['contribbot-platform', ['contribbot-mcp', 'contribbot-core', 'contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
+  [APP_SERVER, ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime']],
 ]) {
   test(`${name} obeys the approved transitive manifest and source boundaries`, () => {
     for (const sourceGraph of [false, true]) {
@@ -152,5 +157,53 @@ test('Runner composes domain requests without selecting native Provider mechanic
     const source = readFileSync(file, 'utf8')
     assert.doesNotMatch(source, /['"](?:claude|codex)['"]/, file)
     assert.doesNotMatch(source, /\b(?:nativeBindings|advisorEnvironment|probeCodexReadonly|mkdtempSync)\b/, file)
+  }
+})
+
+test('the app-server directory carries the name its boundary rule is keyed on', () => {
+  const directory = resolve(root, 'packages/app-server')
+  let manifest
+  try { manifest = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) }
+  catch (error) { if (error.code === 'ENOENT') return; throw error }
+  assert.equal(manifest.name, APP_SERVER)
+})
+
+// Package boundary design D1 (docs/plans/2026-12-06-package-boundary-design.md §3.2):
+// core never talks to GitHub or any other remote. MCP performs remote calls and hands the data to core.
+test('Core stays offline: no network dependencies, network modules, fetch or remote CLIs', () => {
+  const { manifest } = packages.get('contribbot-core')
+  assert.deepEqual(Object.keys(manifest.dependencies ?? {}).sort(), ['contribbot-platform', 'yaml', 'zod'],
+    'core runtime dependencies are an allowlist; adding one is a boundary decision')
+  const networkModules = /^(?:node:)?(?:http|https|http2|tls|dgram|dns)(?:\/|$)|^(?:undici|ofetch|node-fetch|axios|got|ky)(?:\/|$)|^@octokit\//
+  const pureNet = new Set(['isIP', 'isIPv4', 'isIPv6'])
+  for (const file of sources(resolve(root, 'packages/core/src'))) {
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+    function visit(node) {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier
+        && ts.isStringLiteralLike(node.moduleSpecifier)) {
+        const specifier = node.moduleSpecifier.text
+        assert.doesNotMatch(specifier, networkModules, file)
+        if (/^(?:node:)?net$/.test(specifier)) {
+          const names = ts.isImportDeclaration(node) && node.importClause?.namedBindings
+            && ts.isNamedImports(node.importClause.namedBindings)
+            ? node.importClause.namedBindings.elements.map(element => (element.propertyName ?? element.name).text)
+            : null
+          assert.ok(names && !node.importClause.name && names.every(name => pureNet.has(name)),
+            `${file}: node:net is allowed only for address parsing (${[...pureNet].join(', ')})`)
+        }
+      }
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression
+        const name = ts.isIdentifier(callee) ? callee.text
+          : ts.isPropertyAccessExpression(callee) ? callee.name.text : ''
+        assert.notEqual(name, 'fetch', `${file}: core must not fetch`)
+        const program = node.arguments[0]
+        if (program && ts.isStringLiteralLike(program)) {
+          assert.ok(!['gh', 'glab', 'curl', 'wget'].includes(program.text), `${file}: core must not run ${program.text}`)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
   }
 })

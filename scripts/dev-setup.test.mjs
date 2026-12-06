@@ -34,6 +34,7 @@ function fixture(t) {
     fs.readFileSync(fileURLToPath(new URL('../skills/todo/scripts/contribbot-exec.mjs', import.meta.url)), 'utf8'))
   write(path.join(repo, 'scripts/source-condition.mjs'), '')
   write(path.join(repo, 'scripts/dev-mcp.mjs'), '')
+  write(path.join(repo, 'scripts/source-launch.mjs'), '')
   write(path.join(repo, 'packages/runner/src/cli.ts'), '')
   write(path.join(repo, 'packages/runner/tsconfig.json'), '{}')
   skill(path.join(repo, 'skills/consult'), 'contribbot:consult')

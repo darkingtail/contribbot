@@ -2,6 +2,8 @@
 
 contribbot's MCP server works with any MCP-compatible tool. Below are configuration guides for each platform.
 
+> **Do not use these `npx contribbot-mcp@latest` commands for now.** The npm release (0.0.3, 2026-03-22) predates schema v3 and the current Todo lifecycle, and contribbot is not being published at the moment. Run it from a source checkout instead: use `node <checkout>/scripts/dev-mcp.mjs` as the command, as described in [Local Development Runtime](development/local-dev-runtime.md).
+
 ## Claude Desktop
 
 Add to config file (Settings → Developer → Edit Config):

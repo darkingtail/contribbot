@@ -68,8 +68,10 @@ export function planSetup({
   const legacyRoot = path.join(codexHome, 'skills')
   const configPath = path.join(codexHome, 'config.toml')
   const args = [path.join(repo, 'scripts/dev-mcp.mjs')]
+  const sourceLaunch = path.join(repo, 'scripts/source-launch.mjs')
   const sourceFiles = [
     ...args,
+    sourceLaunch,
     path.join(repo, 'packages', 'mcp', 'node_modules', 'tsx', 'package.json'),
     path.join(repo, 'packages', 'mcp', 'src', 'mcp', 'index.ts'),
   ]
@@ -79,7 +81,7 @@ export function planSetup({
   const launcher = path.join(repo, 'skills/todo/scripts/contribbot-exec.mjs')
   const entry = path.join(repo, 'packages/mcp/src/cli/execution.ts')
   // Do not import the helper here: removal must work even if its source is missing.
-  for (const file of [launcher, entry, path.join(repo, 'packages/mcp/tsconfig.json'), path.join(repo, 'scripts/source-condition.mjs')]) {
+  for (const file of [launcher, entry, path.join(repo, 'packages/mcp/tsconfig.json'), path.join(repo, 'scripts/source-condition.mjs'), sourceLaunch]) {
     if (!stat(file)?.isFile()) throw new Error(`Missing execution helper file: ${file}. Restore the current source checkout.`)
   }
   const execution = {
@@ -92,7 +94,7 @@ export function planSetup({
     entry: path.join(repo, 'packages/runner/src/cli.ts'),
     installed: path.join(skillRoot, 'contribbot-consult/scripts/contribbot-run.mjs'),
   }
-  for (const file of [runner.launcher, runner.entry, path.join(repo, 'packages/runner/tsconfig.json')]) {
+  for (const file of [runner.launcher, runner.entry, path.join(repo, 'packages/runner/tsconfig.json'), sourceLaunch]) {
     if (!stat(file)?.isFile()) throw new Error(`Missing Runner helper file: ${file}. Restore the current source checkout.`)
   }
   // Validate semantic preservation before touching the user's configuration.

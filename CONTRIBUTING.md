@@ -53,8 +53,7 @@ contribbot/
 │   ├── platforms.md      # Multi-platform setup guide
 │   ├── concepts/         # Design concepts (project modes, competitive research)
 │   └── plans/            # Historical design decisions
-├── .claude-plugin/       # Claude Code plugin metadata
-└── .mcp.json             # MCP server config
+└── .claude-plugin/       # Claude Code plugin metadata (skills only; register MCP from source)
 ```
 
 ## Architecture

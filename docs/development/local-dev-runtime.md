@@ -59,7 +59,7 @@ pnpm test:dev-setup        # 隔离临时目录中的安装与恢复测试
   使用合成认证标记避免 GitHub 登录检查，不调用工具、不联网，不代表真实认证已通过。
 - 旧副本：检查上述目录和 `$CODEX_HOME/skills`，仅备份并移出 frontmatter
   `name` 与源码相同的 contribbot Skills，避免重复发现；无关 Skills 原样保留。
-- `.mcp.json` 保持发布版本配置，不改 Claude Code、其他宿主或 contribbot 项目数据。
+- 不改 Claude Code、其他宿主或 contribbot 项目数据。仓库已不再提供 `.mcp.json`（2026-12-06，见包边界设计 D3），其他宿主需要手动注册下方的源码启动参数。
 
 当前命令针对本仓库已有 Skills，不自动清理将来被源码删除或重命名的 Skills。
 发现同名但归属不同的目标、无法识别的失效链接、HTTP MCP 或已启用的 contribbot
@@ -171,16 +171,13 @@ pnpm test:data-reset       # 仅在隔离临时 HOME 中测试
 
 ## 本地 MCP Server
 
-`.mcp.json` 适合普通用户安装发布版本：
+不要用 `npx contribbot-mcp@latest`：npm 上的 0.0.3 发布于 2026-03-22，早于 schema v3、
+Todo 六态和受管执行，与现在的数据不匹配。仓库因此删除了原来指向它的 `.mcp.json`，
+Python 巡检找不到源码时也直接报错，不再回退到 npm（2026-12-06，见
+[包边界设计](../plans/2026-12-06-package-boundary-design.md) D3）。
 
-```json
-{
-  "contribbot": {
-    "command": "npx",
-    "args": ["-y", "contribbot-mcp@latest"]
-  }
-}
-```
+所有源码入口（MCP 的 `scripts/dev-mcp.mjs`、todo Skill 的 `contribbot-exec.mjs`、
+consult Skill 的 `contribbot-run.mjs`、Python 巡检）共用 `scripts/source-launch.mjs` 启动。
 
 以下 JSON 只表示启动参数；不同宿主的配置包装格式不同，不能直接作为 Codex 配置使用。
 开发时，让 MCP 客户端运行当前源码：

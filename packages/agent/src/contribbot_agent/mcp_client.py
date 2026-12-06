@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from contextlib import AsyncExitStack
@@ -27,20 +28,38 @@ class McpToolResponse:
     is_error: bool = False
 
 
-def default_mcp_server() -> McpServerConfig:
-    for parent in Path(__file__).resolve().parents:
-        server_entry = parent / "packages" / "mcp" / "src" / "mcp" / "index.ts"
-        tsx_entry = parent / "packages" / "mcp" / "node_modules" / "tsx" / "dist" / "cli.mjs"
-        if server_entry.exists() and tsx_entry.exists():
+class McpServerUnavailable(RuntimeError):
+    """No contribbot source checkout was found to start the MCP server from."""
+
+
+def _is_source_checkout(root: Path) -> bool:
+    try:
+        manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(manifest, dict) and manifest.get("name") == "contribbot"
+
+
+def default_mcp_server(start: Path | None = None) -> McpServerConfig:
+    """Start the MCP server from the contribbot checkout that contains this package.
+
+    It uses the same source launcher as the Codex setup (scripts/dev-mcp.mjs), so shared
+    workspace packages load from source. There is deliberately no npm fallback: the
+    published contribbot-mcp is an older release that does not match current data.
+    """
+    origin = (start or Path(__file__)).resolve()
+    for parent in origin.parents:
+        launcher = parent / "scripts" / "dev-mcp.mjs"
+        if launcher.is_file() and _is_source_checkout(parent):
             return McpServerConfig(
                 command=shutil.which("node") or "node",
-                args=[str(tsx_entry), str(server_entry)],
+                args=[str(launcher)],
                 cwd=str(parent),
             )
-
-    return McpServerConfig(
-        command=shutil.which("npx") or "npx",
-        args=["-y", "contribbot-mcp@latest"],
+    raise McpServerUnavailable(
+        f"No contribbot source checkout contains {origin}; cannot start the MCP server. "
+        "Run the agent from a checkout (uv run --project packages/agent ...). "
+        "No npm fallback was executed."
     )
 
 
