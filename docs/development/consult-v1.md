@@ -124,10 +124,12 @@ pnpm agent:test
 保留调用记录供检查，不读取真实仓库文件，不改真实 Todo，不安装运行时或修改用户配置：
 
 ```bash
-node packages/mcp/scripts/consult-smoke.mjs claude /absolute/path/to/claude
+node packages/mcp/scripts/consult-smoke.mjs <profile>
 ```
 
-Windows 传相应 `.exe` 绝对路径。用 `codex` 参数测试另一 binding；不因失败自动切换。
+2026-12-12 起（Provider P1）参数是 `~/.contribbot/providers.yaml` 里的 profile id，不再传 Agent 名和可执行文件。
+脚本把该文件和 `~/.contribbot/agents/<profile>/` 复制到临时 HOME 后运行，原文件不会被改写。
+换一个 profile 测另一个 Agent；不因失败自动切换。Windows 需在 WSL 中运行（D4）。
 构建不等于当前宿主已重连，测试也不代表用户已经验收。
 
 2026-09-20 异常恢复初版验证了 43 项 Consult 定向用例；

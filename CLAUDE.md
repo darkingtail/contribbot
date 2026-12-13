@@ -1,64 +1,55 @@
 # contribbot
 
-开源协作助手。Monorepo 结构：Skills（Claude Code Plugin）+ MCP Server。支持四种项目模式（ProjectMode）：none / fork / upstream / fork+upstream。
+开源协作助手。Monorepo：Skills + MCP Server + 本地应用 API（数据视图）+ Python 巡检。支持四种项目模式（ProjectMode）：none / fork / upstream / fork+upstream。
 
 ## 项目结构
+
+依赖方向由 `scripts/package-boundaries.test.mjs` 守住（详见 `docs/plans/2026-12-06-package-boundary-design.md`）。
+
+| 包 | npm 名 | 内容 | 依赖 | 备注 |
+| --- | --- | --- | --- | --- |
+| `packages/core` | contribbot-core | 领域核心：本地存储（Todo、上游、知识提案、巡检、Consult、同步记录）、跨进程锁、执行契约、应用服务（`todo/service.ts`、`knowledge/review.ts`） | platform（仅类型） | 不发网络请求；不出现具体 Agent 名字 |
+| `packages/mcp` | contribbot-mcp | MCP Server 和工具；GitHub/GitLab 客户端；受管执行（工作区占用、收尾、领取、关 issue） | core、platform | 工具只做「解析参数 → 调 core → 格式化 Markdown」，GitHub 联动留在这里 |
+| `packages/app-server` | contribbot-app-server | 本地应用 API（只监听 127.0.0.1）和数据视图前端（`public/`） | core | 界面唯一的数据入口；写操作只做本地操作 |
+| `packages/platform` | contribbot-platform | 本机进程身份与观测 | — | 不含 Agent 或领域逻辑 |
+| `packages/agent-runtime` | contribbot-agent-runtime | 外部 Agent 的 provider、进程与传输 | platform | — |
+| `packages/runner` | contribbot-runner | 确定性执行入口（`provider exec` 等） | core、agent-runtime | — |
+| `packages/agent` | contribbot-agent（PyPI） | Python 巡检（Patrol）与隔离修复（Remediate） | 经 MCP 调 TS | 用 uv 管理 |
 
 ```
 contribbot/
 ├── packages/
-│   └── mcp/                          # contribbot-mcp（npm 包）
-│       ├── src/
-│       │   ├── core/
-│       │   │   ├── clients/
-│       │   │   │   └── github.ts     # GitHub API 封装（gh CLI / GITHUB_TOKEN）
-│       │   │   ├── storage/          # YAML 持久化
-│       │   │   │   ├── todo-store.ts
-│       │   │   │   ├── upstream-store.ts
-│       │   │   │   ├── repo-config.ts
-│       │   │   │   └── record-files.ts
-│       │   │   ├── enums.ts          # 统一枚举（as const）
-│       │   │   ├── tools/            # 三层工具分类
-│       │   │   │   ├── core/         # contribbot 独有（todo_*, upstream_*, repo_config...）
-│       │   │   │   ├── linkage/     # GitHub + 本地联动（issue_create, pr_create...）
-│       │   │   │   └── compat/      # 纯 GitHub 封装（issue_list, pr_summary...）
-│       │   │   └── utils/
-│       │   │       ├── config.ts     # 项目路径
-│       │   │       ├── format.ts     # markdown 格式化
-│       │   │       ├── frontmatter.ts
-│       │   │       ├── fs.ts         # 安全文件写入
-│       │   │       ├── resolve-repo.ts
-│       │   │       └── github-helpers.ts
-│       │   ├── mcp/
-│       │   │   ├── index.ts          # MCP Server 入口（stdio）
-│       │   │   └── server.ts         # 工具注册 + INSTRUCTIONS + Prompts
-│       │   └── index.ts              # 统一导出
-│       ├── package.json              # contribbot-mcp
-│       ├── tsconfig.json
-│       └── tsdown.config.ts
-├── skills/                           # 10 skills — MCP 工具编排层
-│   ├── daily-sync/SKILL.md
-│   ├── start-task/SKILL.md
-│   ├── pre-submit/SKILL.md
-│   ├── weekly-review/SKILL.md
-│   ├── project-onboard/SKILL.md
-│   ├── fork-triage/SKILL.md
-│   ├── todo/SKILL.md
-│   ├── issue/SKILL.md
-│   ├── pr/SKILL.md
-│   └── dashboard/SKILL.md
-├── .claude-plugin/                   # Plugin 元数据
-├── .mcp.json                         # MCP Server 注册（npx contribbot-mcp）
-├── pnpm-workspace.yaml
-└── package.json                      # monorepo root
+│   ├── core/src/
+│   │   ├── todo/          # TodoStore、记录文件、应用服务、锁、归档、关 issue 记账
+│   │   ├── upstream/      # UpstreamStore、同步记录
+│   │   ├── knowledge/     # 知识条目、提案、审阅（应用 / 驳回 / 回滚）
+│   │   ├── patrol/ consult/ execution/ provider/ repository/ attention/ storage/
+│   ├── mcp/src/
+│   │   ├── core/
+│   │   │   ├── clients/   # GitHub API（gh CLI / GITHUB_TOKEN）
+│   │   │   ├── storage/   # 只剩 mcp 专有：TodoStore 子类（applyWorkflow）、workspace-occupancy、repo-config 写入、bounty
+│   │   │   ├── tools/     # core/（contribbot 独有）、linkage/（GitHub + 本地联动）、compat/（纯 GitHub 封装）
+│   │   │   ├── execution/ consult/ utils/
+│   │   └── mcp/           # index.ts（stdio 入口）、server.ts（工具注册、INSTRUCTIONS、Prompts）
+│   ├── app-server/        # src/（server、read-model、writes）、public/（前端）
+│   ├── platform/ agent-runtime/ runner/
+│   └── agent/             # Python
+├── skills/                # 技能（MCP 工具编排层），软链接到 ~/.agents/skills
+├── scripts/               # dev-setup、data-reset、包边界测试
+└── docs/                  # plans/（设计）、development/（运行方式）、progress/（每日进度，不进 git）
 ```
 
 ## 开发
 
 ```bash
-pnpm build        # 构建所有子包
-pnpm dev          # tsx 直接运行 MCP Server（调试）
-pnpm test         # 运行所有测试
+pnpm deps:install    # Node 依赖 + Python（uv）
+pnpm build           # 构建所有子包
+pnpm typecheck
+pnpm test            # 包边界 + dev-setup + data-reset + 各包测试
+pnpm agent:test      # Python 测试
+pnpm dev:setup       # 把源码运行的 MCP 和技能接到本机 Agent
+pnpm app             # 启动本地应用 API 和数据视图（终端打印登录地址）
+pnpm data:reset      # 清空本机 contribbot 数据（先备份）
 ```
 
 ## 项目模式
@@ -86,10 +77,10 @@ pnpm test         # 运行所有测试
 | 工具 | 说明 |
 |------|------|
 | `todo_list` | 查看本地 todos（YAML），按 ref# 排序，分 Active/Backlog&Ideas/Paused/Done/Cancelled 表格 |
-| `todo_add` | 添加 todo，支持 `ref` 参数自动拉 issue label 识别类型 |
+| `todo_add` | 添加 todo，支持 `ref` 参数自动拉 issue label 识别类型；`request_id` 幂等：同键重试返回原 Todo，同键异内容拒绝，删除后不重建 |
 | `todo_activate` | 激活 todo：拉 issue 详情 + 评论总结、评估难度、检测已有 claim |
 | `todo_detail` | 查看实现记录，自动刷新 PR reviews（5 分钟缓存） |
-| `todo_context` | 读取结构化 Todo 与执行；`todo.lifecycle_revision` 缺省为 0 |
+| `todo_context` | 读取结构化 Todo 与执行；`todo.lifecycle_revision` 缺省为 0；`next_suggestion` 是带来源的下一步建议，不是授权 |
 | `todo_update` | 状态仅可写 idea/backlog/active；追加笔记或关联 PR，关联不改变主状态 |
 | `todo_done` | 完成但不归档；managed 必须携带完整 completion |
 | `todo_cancel` | 取消未开工或非受管 Todo：repo、todo_id、expected_lifecycle_revision、decision；不创建执行、不归档 |
@@ -169,27 +160,27 @@ Todo 仅接受 idea/backlog/active/paused/done/cancelled。旧 Todo 状态的读
 
 ## 数据存储
 
-所有持久化数据存在 `~/.contribbot/{owner}/{repo}/`：
+所有持久化数据在 `~/.contribbot/` 下；每个项目一个目录，按仓库身份摘要命名（`projectDirectory`，`core/src/repository/ref.ts`）：
 
 ```
-~/.contribbot/{owner}/{repo}/
-├── config.yaml                         # 仓库配置（role/org/fork/upstream）
-├── todos.yaml                          # todo 索引（YAML 结构化）
-├── todos/                              # todo 实现记录
-│   ├── 281.md                          # 本仓库 issue
-│   └── idea-1.md                       # 纯想法
-├── upstream.yaml                       # 上游追踪索引（版本 + 每日 commits）
-├── upstream/                           # 上游实现记录
-│   └── {upstream-owner}/{upstream-repo}/
-│       └── {version}.md
-├── knowledge.proposals.yaml            # 知识演进提案索引（pending/applied/rejected）
-├── todos.archive.yaml                  # 显式归档的终态 todos（done + cancelled）
-├── upstream.archive.yaml               # 已归档的上游 daily commits
-├── templates/                          # 自定义模板（首次使用自动生成）
-│   ├── todo_record.md                  # todo 实现文档模板
-│   └── todo_claim.md                   # claim 评论模板
-├── knowledge/                          # 项目知识沉淀
-└── sync/                               # 同步记录
+~/.contribbot/
+├── providers.yaml                      # Agent provider 配置（profile）
+├── app/                                # 本地应用 API 的令牌与状态
+└── projects/v1/{repository digest}/
+    ├── config.yaml                     # 仓库配置（role/org/fork/upstream）
+    ├── todos.yaml                      # Todo 索引
+    ├── todos.archive.yaml              # 显式归档的终态 Todo（done + cancelled）
+    ├── todo-requests.yaml              # todo_add 的 request_id 幂等记录
+    ├── todos/                          # Todo 实现记录（281.md、idea-xxx.md）
+    ├── upstream.yaml                   # 上游追踪（版本 + 每日 commits），按来源摘要分组
+    ├── upstream.archive.yaml           # 已归档的上游 daily commits
+    ├── knowledge/{name}/README.md      # 项目知识
+    ├── knowledge.proposals.yaml        # 知识提案（pending/applied/rejected/rolled_back）
+    ├── patrol/                         # 巡检记录
+    ├── consult/                        # Consult 记录
+    ├── sync/                           # 同步记录
+    ├── templates/                      # 自定义模板（首次使用自动生成）
+    └── .locks/                         # 跨进程锁（MCP、本地 API、巡检共用）
 ```
 
 ## 每日进度记录

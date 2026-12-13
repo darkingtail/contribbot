@@ -38,7 +38,7 @@
 | `agent-runtime` | contribbot-agent-runtime | 是 | Provider、进程、传输、沙箱探测 | platform | Provider 设计要在这里加 `acp/`、`sandbox/` |
 | `runner` | contribbot-runner | 是 | `contribbot-run`：Consult 启动、观察、恢复 | core、agent-runtime | 以后加 `provider exec` |
 | `mcp` | contribbot-mcp | **否**，0.0.3 | MCP 服务、81 个工具、`contribbot-exec`、GitHub/GitLab 客户端、**几乎全部本地存储** | core、platform | 存储共 6407 行（含测试） |
-| `web` | contribbot-web | 是 | 旧的只读 Web UI | core | 本地 API 设计 A3 删除 |
+| `web` | contribbot-web | 是 | 旧的只读 Web UI | core | **2026-12-12 已删除**（本地 API 设计 A3）；数据视图改由 app-server 托管 |
 | `agent` | contribbot-agent（PyPI 名） | 未发布 | Python 巡检、隔离修复 | 通过 MCP 调 TS | 用 uv 管理 |
 
 `scripts/package-boundaries.test.mjs` 已经用测试守住依赖方向：mcp 不能依赖 runner 和 agent-runtime；core 不能依赖 mcp、runner、agent-runtime；core 只能以「仅类型」方式引用 platform。这套机制好用，本文只往里加规则。
@@ -164,10 +164,10 @@ K2 实施时改为：每个宿主把技能链接到自己文档写明的目录�
 | K0 | 去掉 npx 兜底；typescript 挪到根目录；共用源码启动模块；边界测试加上 app-server 和「core 不联网」两条规则 | `pnpm test` 全绿；断开源码时 Python 巡检报错而不是拉 npm | **已实现，已提交**（2026-12-06，分支 `package-boundary-k0-k2`，见 §9） |
 | K1 | 第一批存储迁入 core | mcp 测试全绿；core 能读上游、巡检、知识提案 | **已实现，已提交**（2026-12-06，分支 `package-boundary-k0-k2`，见 §10）。原计划和本地 API A2 一起做，实际先单独做了存储部分，A2 的接口还要等 A1 |
 | K2 | `dev:setup --checkout`；注册逻辑按宿主拆开 | 在 macOS 上用使用副本跑通一次 MCP、`contribbot-exec`、`contribbot-run` | **已实现，已提交**（2026-12-06，分支 `package-boundary-k0-k2`，见 §11）。完成标准要在 macOS 上验，尚未做；Linux 临时 HOME 里已跑通 |
-| K3 | 第二批存储迁入 core；应用服务替代工具函数里的业务逻辑 | mcp 的工具只剩「解析参数、调应用服务、格式化 Markdown」 | 和本地 API B1 一起做 |
+| K3 | 第二批存储迁入 core；应用服务替代工具函数里的业务逻辑 | mcp 的工具只剩「解析参数、调应用服务、格式化 Markdown」 | 和本地 API B1 一起做。2026-12-12 做了第一部分（Todo 存储 + B1 用到的应用服务），见 §12；同日收尾（删转发文件、再迁两个模块、三个工具改调应用服务），见 §13。未提交 |
 | K4 | 打包内部包、发布 | — | 交付阶段，1.0 不做 |
 
-`CLAUDE.md` 的结构说明（P7）放在 K3 之后更新，那时包结构才稳定。
+`CLAUDE.md` 的结构说明（P7）放在 K3 之后更新，那时包结构才稳定。2026-12-12 已随 K3 收尾更新，见 §13。
 
 ## 7. 决策（用户 2026-12-06 全部按建议确认）
 
@@ -245,7 +245,7 @@ K2 实施时改为：每个宿主把技能链接到自己文档写明的目录�
 
 | # | 发现 | 处理 | 备注 |
 | --- | --- | --- | --- |
-| F5 | 知识提案的「应用」分三步：检查提案还是待审、写知识文件、把提案标成已应用。存储层的锁只保护最后一步；如果界面在中间驳回了它，知识文件已经改了，提案却是已驳回 | 未处理 | 现在只有 MCP 一个写入方，不会发生。本地 API 开放审阅（B2）之前，要把这三步整体放进锁里；计划随 K3 把这段逻辑挪进 core 时一起做。回滚同理 |
+| F5 | 知识提案的「应用」分三步：检查提案还是待审、写知识文件、把提案标成已应用。存储层的锁只保护最后一步；如果界面在中间驳回了它，知识文件已经改了，提案却是已驳回 | 已修（2026-12-12） | 现在只有 MCP 一个写入方，不会发生。本地 API 开放审阅（B2）之前，要把这三步整体放进锁里；计划随 K3 把这段逻辑挪进 core 时一起做。回滚同理。**2026-12-12 已修**，见 §12.5 |
 | F6 | §3.3 的清单漏了知识条目本身的读取（不是提案） | 已补进 §3.3，放第二批 | 它依赖 `repo-config` |
 
 ### 10.3 验证
@@ -312,3 +312,83 @@ F3 的失败点在 `SyncReportStore.list()`：`sync/` 下旧版 `.md` 只计数�
 - 没有跑完整的 `pnpm test`。K2 只改了 `scripts/`，相关的四组测试都跑了。
 
 提交在分支 `package-boundary-k0-k2` 上，尚未合入 main，未推送。
+
+## 12. K3 第一部分实施记录（2026-12-12，未提交）
+
+和本地 API B1 一起做（API 设计 §15）。
+
+### 12.1 迁了什么
+
+| 迁入 core | 原位置（mcp 留转发） | 备注 |
+| --- | --- | --- |
+| `todo/store.ts`（`TodoStore`，除 `applyWorkflow`） | `storage/todo-store.ts` | mcp 的 `TodoStore` 是 core 的子类，只多 `applyWorkflow`。原 `private` 的 `save`、`assertNotPendingArchival`、`listForOccupancy`、`yamlPath`、`baseDir` 改为 `protected` 供子类用 |
+| `todo/record-files.ts`、`todo/projection.ts` | `storage/record-files.ts`、`storage/todo-projection.ts` | — |
+| `todo/issue-close-journal.ts` | `storage/issue-close-journal.ts` | 整个文件只有本地日志读写，没有远程调用 |
+| `todo/remote-effects.ts` 加上 `RemoteEffects` 带锁写入和 `assertRemoteEffectsSettled` | `storage/remote-effects.ts` | K2 时只迁了格式和读取 |
+| `storage/markdown.ts`（`markdownTable`） | `utils/format.ts` 转发 | 实现记录要用 |
+| `todo/service.ts`、`todo/errors.ts`（新） | — | 应用服务：新建（本地部分）、笔记、改状态、取消、归档预览和确认 |
+
+### 12.2 决定与发现
+
+| # | 内容 | 处理 | 备注 |
+| --- | --- | --- | --- |
+| F10 | `applyWorkflow` 绑定工作区时，要在本机核对进程和目录身份（`workspace-occupancy` → `execution/processes.ts`、`candidate.ts`），这些在运行时用 `contribbot-platform`。core 对 platform 只允许类型引用 | `applyWorkflow` 和 `workspace-occupancy` 留在 mcp，用子类挂上 | 两边共用同一个 core 锁和存储，不影响并发安全。本地 API 不做受管执行的写操作，所以不需要它 |
+| F11 | 测试替身：mcp 有两处测试用 `vi.spyOn(fsUtils, 'safeWriteFileSync')`。写入挪到 core 后，替身挂在 mcp 的转发模块上就拦不到，其中一处断言「没有写」会空过 | 两处改为指向 `contribbot-core/storage/files`（新增这个子路径导出） | 另一处是故障注入，如果没拦到会直接失败，跑过说明已拦到 |
+| F12 | Todo 的 `lifecycle_revision` 只在重开和恢复时变，改状态不变 | API 改状态多要一个 `expected_status` | 见 API 设计 §15.2 |
+| — | `TodoStore.prototype.applyWorkflow`、`RecordFiles.prototype.createTodoRecord` 上的测试替身 | 不用改 | 前者还在 mcp 子类上；后者转发的是同一个类 |
+
+### 12.3 验证
+
+见 API 设计 §15.4。mcp 全套在迁移后、改调应用服务后各跑一次，都是 1534 通过、只有已知 F3 失败；原有测试的断言没有改，只改了两处测试替身的导入。
+
+### 12.4 还没做
+
+| 项 | 备注 |
+| --- | --- |
+| `workspace-occupancy`、`issue-close-accounting`、`todo-pull-projection`、`repo-config` 的写入类 | F10 说明了前一个为什么留下；其余 B2 没用到，之后再迁 |
+| 其他 Todo 工具的业务逻辑 | `todo_activate`、`todo_done`、`todo_delete`、`todo_claim`、`todo_progress` 还在工具函数里，没有改成应用服务 |
+| mcp 内部的转发文件 | 调用方仍经转发文件引用 core，K3 收尾时统一改直接引用再删转发 |
+| `CLAUDE.md` 结构说明（P7） | 等 K3 收尾 |
+
+### 12.5 B2 补充（2026-12-12，未提交）
+
+| 迁入 core / 新增 | 原位置 | 备注 |
+| --- | --- | --- |
+| `knowledge/review.ts`：应用、驳回、回滚知识提案，`PROVENANCE_MARKER`、`proposalSourceLabel` | `mcp/.../knowledge-evolution.ts` 里的同名逻辑 | 修了 F5：三步整体放进项目锁，记录状态失败时把知识文件改回去。mcp 工具只剩格式化 |
+| `storage/errors.ts`：`ConflictError`、`NotFoundError` | — | `TodoConflictError`、`TodoNotFoundError` 改为它们的子类；app server 按基类映射 409 / 404 |
+| `UpstreamStore.decideDailyCommit` | — | 按来源摘要决定单条 daily commit，带看到的动作做冲突检查 |
+
+验证见 API 设计 §16.4。
+
+## 13. K3 收尾记录（2026-12-12，未提交）
+
+### 13.1 做了什么
+
+| 改动 | 范围 | 备注 |
+| --- | --- | --- |
+| 删掉 mcp 里只转发 core 的文件 | 19 个：`storage/` 下 upstream、patrol、知识提案、同步记录、Todo 锁、记录文件、投影、关 issue 日志、远程副作用；`execution/workflow`、`execution/contracts`；`consult/` 下 packet、contracts、files、store；`utils/` 下 fs、repository-ref、todo-ref、frontmatter | 用脚本把 156 个文件里的 272 处导入（含下一行两个迁走模块的调用方）改成直接引用 core 的子路径（`utils/fs` 按名字拆到 `storage/paths` 和 `storage/files`） |
+| 再迁两个模块进 core | `todo/issue-close-accounting.ts`（关 issue 的记账）；`todo/pulls.ts` 加上 `todoPulls`、`linkTodoPull`、`formatTodoPullLinks` | 都只依赖 core。新增子路径导出 `./todo/issue-close-accounting` |
+| 三个工具改调应用服务 | `todo_delete` → `deleteLocalTodo`；`todo_done`（非受管）→ `completeLocalTodo`；`todo_restore` → `restoreTodo` | 错误文字不变；找不到改抛 `TodoNotFoundError`（仍是 `Error`，消息相同）。core 加 1 个测试 |
+| 守住不再出现转发文件 | `mcp/src/core/consult/composition.test.ts` | 新测试：mcp 里不能有「只转发 contribbot-core」的模块。原来三条「转发出来的和 core 是同一个对象」的断言随转发文件一起删掉，留下 Todo 读取和枚举两条 |
+| `CLAUDE.md`（P7） | 项目结构、开发命令、数据目录 | 改成现在的七个包、依赖方向和 `~/.contribbot/projects/v1/{digest}/` 布局；工具清单没动 |
+
+### 13.2 留在 mcp 的，和原因
+
+| 项 | 原因 | 备注 |
+| --- | --- | --- |
+| `TodoStore` 子类（`applyWorkflow`）、`workspace-occupancy` | F10：要在本机核对进程和目录身份，运行时依赖 platform | 和 core 共用同一把锁、同一份存储 |
+| `todo_claim`、`issue_close`、`todo_activate` 里的本地写入 | 和 GitHub 调用交织（先评论再记录、关 issue 的回执与读回），属于 linkage 层 | 本地 API 不做这些 |
+| `knowledge_write` | Knowledge 冻结，工具组隐藏 | 解冻时再挪 |
+| `repo-config.ts` 的 `RepoConfig` 写入、`bounty-store` | 只有 mcp 用 | 需要时再迁 |
+| 和自有代码同在一个文件里的少量再导出 | `enums.ts`、`storage/repo-config.ts`、`storage/todo-store.ts`、`utils/config.ts`、`utils/format.ts` | 文件本身有 mcp 自己的代码，不是转发文件；守护测试不拦它们 |
+
+### 13.3 验证
+
+全量回归（2026-12-12，Linux 临时副本）：typecheck 通过；包边界 13、dev-setup 53、platform 2、agent-runtime 20、core 58、app-server 42、runner 16 + 13 全部通过；mcp 1534 通过、只有已知 F3 失败；Python 132 通过。中间检查：删转发文件后 mcp 1534 通过、只有已知 F3 失败（新守护测试第一次运行找出 `todo-ref`、`frontmatter` 两个漏网的转发文件，一并删掉）；迁两个模块后同样只有 F3。
+
+### 13.4 修掉 F3（2026-12-12，未提交）
+
+已知失败 F3（mcp `upstream-sync-check`「does not read a linked sync history file」）修掉了：不是代码缺陷，是测试过时。同步记录早已改存 `sync/releases/v1/<来源摘要>/<键>.md`，顶层旧的 `sync/*.md` 只计数、从不打开；测试还把符号链接放在旧位置并期待报错。改为两处都测：旧位置的链接只计数、内容不泄露；新位置的链接被拒绝。
+另外第一次把 `test:data-reset` 纳入回归，发现 1 个原有失败：子进程测试期待 TAP 输出，Node 23 起默认报告器不论是否管道都是 spec。改为显式 `--test-reporter=tap`。
+
+全量回归：typecheck 通过；包边界 13、dev-setup 53、data-reset 12、platform 2、agent-runtime 20、core 58、app-server 42、mcp 1535（3 跳过）、runner 16 + 13 全部通过，**没有失败**；Python 132 通过。

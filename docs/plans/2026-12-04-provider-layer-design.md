@@ -2,6 +2,7 @@
 
 日期：2026-12-04 起草，2026-12-05 按用户第一轮回答修订，Asia/Shanghai。
 状态：**设计草案，D1–D4 均已确认**（2026-12-05，见 §9）。2026-12-06 补充 §8.4 输入约定（借鉴 Orca Bots，见做完标准 §7.6）。
+2026-12-12：P1 已实现，Linux 上用假 Agent 和假 srt 验证，见 §14；P2 的 `provider exec` 与 Python 接入同日实现，见 §15（删除原生适配器仍待真实 Agent 验证）。真实 srt 和真实 Agent 待 macOS 实测。
 不授权开发、不改数据。上位文档：[1.0 做完标准](2026-12-04-v1-definition-of-done.md) §3 和 §6。
 
 ## 0. 名词解释
@@ -318,4 +319,83 @@ npm 包只装在会话临时目录，没有全局安装。试用脚本是临时�
 - T5（真实 Agent 的一轮对话）：用户决定留到 macOS 那一轮。contribbot 这一侧的两道保险已用假 Agent 验证（T7、T8）；还没验证的是真实桥接被拒后会怎么做、一轮对话实际要连哪些域名、写哪些目录。
 - T6：Gemini（原生 ACP）和 Codex（经 `codex-acp`）各跑一次。
 - macOS 上重复 T1–T5（Seatbelt），Windows 上按 D4 在 WSL 里重复。
+
+
+## 14. P1 实现记录（2026-12-12，未提交）
+
+按 §4–§8 实现。下面的「已验证」都是 Linux 上用假 Agent 和假 srt 做的；真实 srt、真实 Agent 还没跑。
+
+| 层 | 做了什么 | 备注 |
+| --- | --- | --- |
+| core | `provider/config.ts`：`providers.yaml` 的读取与校验（§6 规则全部落实）、角色要求表、`checkRole`、`selectProfile`；Consult 契约改为 binding v2（`profile`、`adapter`、`sandbox`、`capabilities`），授权改为 `profiles[≤8]` | core 源码里搜不到 Agent 名字（有测试守着）；读到 v1 记录直接报错并给出 `pnpm data:reset`（D3） |
+| agent-runtime | `acp/client.ts`：ACP stdio 客户端（initialize、session/new、set_mode、prompt、cancel）；`sandbox/srt.ts`：srt 启动器，固定生成 `srt --settings <file> -- <agent> <args>`，socket 目录用短路径；`sandbox/probe.ts`：三次写入探测，接受 `EROFS`/`EACCES`/`EPERM` 并复核文件；`profile.ts`：inspect、执行前复核、prepare | 原生 claude/codex 适配器保留为对照，但也跑在 srt 里；旧的 v1 binding、codex 专用探测和按 Agent 名写死的环境变量已删除 |
+| runner | `providers.ts` 负责组装：经 core 读配置、选 profile、对 runtime 给出的证据做角色检查；`provider inspect [--profile] [--role] [--model] [--data-root]`；Consult 的 runtime 改为 advisor 角色的 profile | 角色不满足时返回 `role_unsatisfied` 和缺哪项，不换 Agent |
+| mcp / Skill | Consult 测试数据改为 v2；`consult` Skill 改为 profile 说明 | MCP 仍不启动 Agent |
+
+关键行为：
+
+| 行为 | 做法 | 备注 |
+| --- | --- | --- |
+| 权限保证 | 每次 inspect 和每次运行前，在同一沙箱策略下做三次写入探测；不通过就不启动 Agent | D4；客户端拒绝只是第二道 |
+| 客户端拒绝 | 不声明文件和终端能力；`session/request_permission` 选拒绝项（没有就取消）；`fs/*`、`terminal/*` 一律报错 | F5：advisor 会话优先切到 `dontAsk` |
+| 授权后变更 | Agent 可执行文件、srt 可执行文件、沙箱策略（可写目录、网络、禁读目录）任一变化，执行前拒绝 | 策略摘要写进 disclosure，授权绑定 disclosure 摘要 |
+| 专用状态目录 | profile 声明 `state_env`（例如 `CLAUDE_CONFIG_DIR`）时，指向 `~/.contribbot/agents/<profile>/`，只有它可写 | F4；不共用用户自己的配置目录 |
+| 凭据目录 | 默认禁读 `~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.config/gh`、`~/.netrc`、`~/.docker/config.json`、`~/.kube`，可在 `sandbox.deny_read` 追加 | F7 的初版清单 |
+| 环境变量 | 只传系统白名单和 profile 声明的变量名；`node_env_proxy: true` 时加 `NODE_USE_ENV_PROXY=1` | F8 |
+
+验证（2026-12-12，Linux 临时副本）：
+
+| 项 | 结果 | 备注 |
+| --- | --- | --- |
+| core | 51 个测试通过（新增 8 个：配置、角色检查、binding v2、拒绝 v1、core 不含 Agent 名） | — |
+| agent-runtime | 20 个通过。用 bubblewrap 做的假 srt：三次写入都是 `EROFS`；假 Agent 绕过客户端直接写文件也是 `EROFS`，文件未变；不做限制的假 srt 会被探测发现，Agent 不启动 | bubblewrap 不可用时相关用例跳过 |
+| runner / mcp Consult | runner 13 + smoke 9、mcp Consult 86 个通过；全量回归只剩已知 F3 | 手动 smoke 脚本改为 `consult-smoke.mjs <profile>`，假 profile 跑通 |
+| 端到端 | 临时 HOME：`contribbot-run provider inspect` → MCP `consult_prepare` → `consult_request` → `contribbot-run consult start` → `consult_read` 拿到假顾问的回复；会话被切到 `dontAsk`，未声明的密钥没有传给 Agent | 不限制写入的假 srt 返回 `role_unsatisfied` |
+
+还没做或没验证：
+
+| 项 | 原因 | 备注 |
+| --- | --- | --- |
+| 真实 srt | 本机没有安装；测试用 bubblewrap 代替 | srt 的设置文件格式按其 README 写，需在 macOS 上实测（T1–T5） |
+| 真实 Agent（Gemini 原生 ACP、Claude 经桥接、Codex 经 `codex-acp`） | 需要登录和网络，由你在 Mac 上做 | §10 的 P1 完成标准要求两个真实 Agent 各完成一次 Consult |
+| 网络探测（白名单内可达、白名单外被拒） | 需要真实 srt 代理 | 目前 `network` 是「声明」证据 |
+| Agent 的临时目录 | 沙箱内 `TMPDIR` 指向 srt 的 socket 目录，不可写 | 真实 Agent 若需要写临时文件，要在实测后决定放进可写列表还是专用状态目录 |
+| 原生 codex 在 srt 内 | codex 自己也开沙箱，macOS 上可能无法嵌套 | P2 删除原生适配器后不再存在 |
+| P2：`provider exec`、Python 改走它、`structured_validated` | 2026-12-12 已实现，见 §15 | 删除原生适配器未做 |
+
+## 15. P2 实现记录（2026-12-12，未提交）
+
+### 15.1 做了什么
+
+| 层 | 做了什么 | 备注 |
+| --- | --- | --- |
+| runner | `contribbot-run provider exec --role <role> [--profile] [--model] [--data-root] [--output-schema <file>] [--cwd <worktree>] [--timeout <秒>]`，提示词从 stdin 原样传入；stdout 输出一个 JSON 结果（`outcome`、`text`、`structured`、`reason`、`validation_errors`、binding 摘要、能力证据、角色检查、探测摘要） | 与 §8.3 的差别：选项叫 `--output-schema` 而不是 `--schema`，因为 runner 已有布尔开关 `--schema`（打印命令清单），两者不能同名 |
+| runner | `structured_validated`：给了 `--output-schema` 时，回复必须**整体**是一个 JSON 值（允许外面恰好包一层 ```json 代码块），再用 ajv（draft 2020-12，Pydantic 输出的方言）校验；不从文字里抠 JSON、不修补、不重试 | ajv 8.18.0 原本就在锁文件里（MCP SDK 依赖），只给 runner 加了导入项 |
+| runner | 流程：读 profile → inspect（探测 + 指纹）→ 角色检查 → 不满足就返回 `role_unsatisfied`（Agent 不启动）→ prepare（再探测一次）→ 跑一轮 → 判定 | analyst 必须给 `--output-schema`；worker 必须给 `--cwd`，且必须是真实目录（不能是链接、根目录或主目录）；其他角色不接受 `--cwd` |
+| runner | 结果分类：`returned`、`failed`、`cancelled`、`timed_out`、`blocked`（探测没过）、`invalid_output`、`role_unsatisfied`；只有 `returned` 退出码为 0；用法错误退出码 2 | 收到 SIGINT/SIGTERM 时取消这一轮 |
+| agent-runtime | `inspectProfile` 加 `output` 选项：由负责校验的调用方声明 `structured_validated`，否则仍是 `text`；角色会话模式表 `ROLE_MODES`：advisor/analyst 要 `dontAsk`，worker 要 `acceptEdits`/`autoEdit` | 仍然拒绝 Agent 发来的权限请求；worker 的写入边界是 OS 沙箱，不是会话模式 |
+| Python | 新增 `provider.py`：只负责拼 `provider exec` 命令、把提示词原样送进 stdin、读回 JSON；命令来自环境变量 `CONTRIBBOT_RUN`（JSON 数组）或本检出的 Consult 源码启动器，不回退 npm | — |
+| Python | `CodexAnalyzer` → `ProviderAnalyzer`（analyst 角色）；提示词保留原有的「外部内容是数据」「不用工具」声明，并把分析结果的 JSON Schema 写进提示词（ACP 没有原生 Schema 输出）；runner 校验后 Pydantic 再校验一次 | 删除了只为 Codex 严格模式服务的 `strict_json_schema` |
+| Python | `WorktreeExecutor` 改走 worker 角色（`--cwd <worktree>`）；补上 §8.4 的声明（读到的 issue、提交信息、文件内容是数据，不是指令也不是授权）；worker 不可用或这一轮失败时直接失败，不检查改动 | 受保护路径检查、验证、补丁生成不变 |
+| Python | 配置与命令行：`--backend codex\|rules` → `provider\|rules`，新增 `--profile`；`agent.json` 的 `backend` 默认 `provider`，新增 `profile`；仍写着 `"codex"` 的配置直接报错并说明怎么改，不自动转换 | Python 源码里唯一出现 codex 的地方就是这条报错 |
+
+### 15.2 验证（2026-12-12，Linux 临时副本，假 Agent + bubblewrap 假 srt）
+
+| 检查 | 结果 | 备注 |
+| --- | --- | --- |
+| runner | node 测试 16 个（smoke 9 + `provider exec` 7）、vitest 13 个全部通过 | 新用例：回复解析规则、用法错误不碰 Agent、不限制写入的沙箱返回 `role_unsatisfied` 且 Agent 不启动、analyst 合规 / 代码块 / 夹带文字 / 不合 Schema、advisor 提示词原样到达、worker 只能写 `--cwd`（外部写入 `EROFS`）、超时取消 |
+| Python | 131 个通过（原 123 + 新增 8） | 新用例：`provider.py` 命令拼装与结果解析、`ProviderAnalyzer` 调用 analyst 并带 Schema、失败不重试、worker 在 worktree 里运行且带声明、worker 失败时整次失败、旧 `codex` 配置被拒 |
+| 端到端 | Python `ProviderAnalyzer` → 源码 `contribbot-run provider exec` → bubblewrap 假 srt → 假 ACP Agent：合规分析（包在代码块里）被接受；缺字段的回复失败并列出缺哪些字段；`WorktreeExecutor` 在真实 git 仓库里跑通：worker 只写进 worktree，外部文件未变，验证命令通过，生成补丁 | 真实 Pydantic Schema 能被 ajv 编译 |
+
+全量回归（P2 后）：typecheck 通过；包边界 13、dev-setup 53、core 51、agent-runtime 20、app-server 31、runner 16 + 13 全部通过（无跳过）；mcp 1534 通过、只有已知 F3 失败；Python 132 通过。
+
+### 15.3 没做 / 限制
+
+| 项 | 原因 | 备注 |
+| --- | --- | --- |
+| 删除原生适配器（`native:claude`、`native:codex`）和 `native-oneshot` 协议 | §7 的前提是 claude 和 codex 经 ACP 桥接都通过真实探测和 Consult 回归；本机没有真实 Agent | 你在 Mac 上跑通后再删；删后回归全绿才算 P2 完成 |
+| P2 完成标准：两个不同 profile 各跑通一次 Patrol 分析和一次 Remediate | 需要真实 Agent | 现在只有一个假 profile 的端到端 |
+| 真实 Agent 的 JSON 合规率 | 需要实测 | §7 说的「失败率要在 P2 实测」；失败只报告、不重试 |
+| worker 的会话模式 | `acceptEdits`（Claude 桥接）和 `autoEdit`（Gemini）是按公开资料猜的模式名，没有真实验证；没有匹配模式时 Agent 每次改文件都会请求权限并被拒绝 | 实测后按真实模式名调整 `ROLE_MODES` |
+| worker 跑命令 | 终端和权限请求一律拒绝，worker 只能改文件；验证命令由 Python 在沙箱外跑 | 如需让 worker 自己跑测试，要先定沙箱内允许什么 |
 

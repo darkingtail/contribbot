@@ -287,6 +287,24 @@ pnpm dev
 修改 MCP/Core 源码后，重启 AI 会话或 MCP 连接，使宿主重新加载源码。
 移除脚本仍识别此前精确的两参数/三参数 tsx 配置，不删除未知组合或其他 checkout。
 
+### 工具组（2026-12-10，工具分层 T1、T3）
+
+默认只注册主链路的 34 个工具（`main` 方案：project、todo、execution、upstream、delivery，
+加自检工具 `contribbot_tools`）。纯 GitHub 封装、Knowledge、Consult、巡检记录、Bounty 默认关。
+在会话里调用 `contribbot_tools` 可以看到当前开了哪些组。
+
+| 方式 | 写法 | 备注 |
+|------|------|------|
+| 设置文件 | `~/.contribbot/settings.yaml`：`tools: { profile: main, enable: [github], disable: [] }` | 方案：`main`、`full`（全部 72 个）、`patrol`（49 个） |
+| 环境变量 | `CONTRIBBOT_TOOL_GROUPS=main,+github,-upstream` | 第一项是方案名时整个替换设置文件；只写 `+组`、`-组` 时在设置文件基础上增减 |
+
+只在 MCP 启动时读一次，改了要重连 MCP 或重启宿主。组名或方案名写错时 MCP 启动失败并报出名字，
+`pnpm dev:check` 的 MCP 启动探测也会因此失败。Python 巡检启动 MCP 时固定用 `patrol` 方案，不受这里影响。
+分组明细见[工具分层设计](../plans/2026-12-05-tool-layering-design.md)。
+T3 合并后的旧名对照：`project_status/archive/restore` → `project_lifecycle(action)`；
+`todo_restore/reopen/delete/compact` → `todo_maintain(action)`；`todo_resume`、`todo_check` → `todo_context(mode)`；
+`upstream_detail` → `upstream_list(version)`；`sync_history` → `upstream_sync_check(history=true)`；`consult_start` 已删除。
+
 ## 本地执行助手
 
 `contribbot-exec` 与 MCP 同属 Node 包，不是 Python Agent 命令。
@@ -393,25 +411,33 @@ uv run --project D:/dev/darkingtail/contribbot/packages/agent contribbot patrol 
 不要创建 Todo，不写 Knowledge，不创建 Issue/PR，不修改 GitHub。
 ```
 
-## Web UI
+## 本地应用 API 与数据视图（A1、A2 2026-12-10；数据视图、A3、B1 2026-12-12）
 
-本地 Web UI 读取同一份 `~/.contribbot` 数据：
+界面只通过这个本机 HTTP 服务读写数据（设计见
+[本地应用 API](../plans/2026-12-05-local-app-api-design.md)）。写操作只有本地操作：Todo（B1）、上游 daily 的 skip 和知识提案的应用 / 驳回（B2），都不发网络请求；同一个服务也提供数据视图页面：
 
 ```bash
-pnpm web
+pnpm app
 ```
 
-打开：
+启动后会打印一次性登录地址 `http://127.0.0.1:4173/?code=…`。浏览器打开它一次即换成 cookie，
+随后停在数据视图；登录地址只能用一次，丢了就重启服务拿新的。
+令牌写在 `~/.contribbot/app/server.json`（仅本人可读），其他客户端用 `Authorization: Bearer <令牌>`：
 
-```text
-http://127.0.0.1:4173
+```bash
+curl -H "Authorization: Bearer $(node -p "require(require('os').homedir()+'/.contribbot/app/server.json').token")" http://127.0.0.1:4173/api/v1/projects
 ```
 
-当前 Web UI 是 report-only，只展示项目、Todo 和 Patrol 报告，不执行 GitHub 写操作。
-`pnpm web` 会先构建 Core 共享读取层，再启动 HTTP 服务。
-它只扫描 `projects/v1/<repositoryDigest>`，复用严格 v3 配置校验，不回退旧
-owner/repo 目录，也不初始化、修复或转换数据。同名跨实例项目用 digest
-选择；损坏配置和不可读 Todo/巡检有明确诊断，未知计数不当成 0。
+| 项 | 内容 | 备注 |
+| --- | --- | --- |
+| 端口 | 默认 4173，`pnpm app --port <n>` 改；被占用就报错 | 旧 Web UI（`pnpm web`）已于 2026-12-12 删除 |
+| 读取接口 | `health`、`projects`、`projects/{digest}`、`.../todos`、`.../todos/{todo_id}`、`.../upstream`、`.../patrol/latest`、`.../knowledge`、`.../knowledge/{name}`、`attention`、`events` | 前缀 `/api/v1/` |
+| 写接口（B1） | `POST .../todos`（不带 issue 引用）、`.../todos/{id}/status`、`/notes`、`/cancel`、`.../todos/archive/preview`、`.../todos/archive` | 只收同源或无 Origin 的 JSON 请求；带上看到的版本号（改状态还带看到的状态），过期返回 409。规则和 MCP 工具是同一套 core 代码 |
+| 单实例 | 同一个数据目录只能跑一个；退出时删除 `server.json` | 进程被强杀留下的旧文件会在下次启动时被替换 |
+| 停止 | Ctrl+C | — |
+| 数据视图 | 总览（需要你 / 等别人 / 项目卡片，可按 active/archived/all 筛选）、跨项目 Todo、巡检；项目页分概要、Todo、上游、巡检、知识；Todo 页含执行历史、实现记录和带来源的下一步建议 | 页面文件在 `packages/app-server/public/`，无依赖、无构建；只请求本服务的 `/api/v1/`，数据变化经 `events` 自动刷新 |
+| 页面上的写操作 | 项目 Todos 页：新建、归档（先预览再勾选确认）；Todo 页：改状态、加笔记、带理由取消；Upstream 页：跳过某条 daily commit；Knowledge 页：展开看待审提案，应用或带理由驳回 | 领取、建 issue、提 PR、评论等要连 GitHub 的操作只提示去 Agent 里做 |
+| 安全 | 页面只允许同源脚本、样式和请求（CSP），不允许被嵌入框架；存储的 Markdown 一律按纯文本显示 | 以后嵌入 Orca 面板（S6）时再放开 `frame-ancestors` |
 
 ## 验证与限制
 

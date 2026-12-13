@@ -263,3 +263,51 @@ Claude 指出仅做批量登记时可以只保留批次记录，不一定需要�
 “领取并建好五个任务”偏任务产生/来源，“把五个 Issue 都解决”偏目标分解，
 作为未来设计与验证的场景保留，不自动加入第一批开发。原先追问具体例子的完成条件
 早于当前需要，现不再作为待用户回答的阻塞项；第一批方案仍按原范围等待确认。
+
+## 10. 批次二实现记录（2026-12-10，未提交）
+
+按 §5 的契约实现。批次一（路由与 Next）在它之后做，顺序和 §3 原图相反：
+原图把幂等放在试用之后，但做完标准把两批都列为 1.0 必须，试用要等你在 Mac 上做，所以先做能在本机完整验证的一批。
+
+| 项 | 做法 | 备注 |
+| --- | --- | --- |
+| 入口 | `todo_add` 新增可选参数 `request_id`（1–128 位字母、数字、`.`、`_`、`:`、`-`） | 不传时行为不变 |
+| 请求记录 | 每个项目一个 `todo-requests.yaml`（core `TodoRequestStore`），记录请求 ID、输入指纹、预留的 Todo ID、ref、标题、类型和状态（reserved / created / deleted） | 输入指纹只含 text 和 ref，不含时间；从 GitHub 拉到的标题不进指纹 |
+| 写入顺序 | 项目锁内：登记请求（reserved）→ 用预留 ID 写 `todos.yaml` → 写实现记录 → 标记 created | 任一步之间中断，下次同键重试会用同一个 Todo ID 补完 |
+| 同键同输入 | 返回原 Todo ID；顺带补上缺失的实现记录，不覆盖已有内容 | 归档后的 Todo 也能找到，并注明已归档 |
+| 同键不同输入 | 报冲突，不写入 | 提示换新键 |
+| 不同键同文字 | 照常新建，不按文字合并 | §5 原定 |
+| 删除后迟到重试 | 删除（`todo_maintain delete`）和清理归档（`compact`）时把对应请求标记为 deleted；重试只报告「已建过、已删除」，不重建 | 请求记录不会被自动清理 |
+| 并发 | 同键的多个进程同时新建，只建出一个 | 第二次检查在锁内，读 GitHub 期间别的进程建好了也能发现 |
+| Skill | `skills/todo/SKILL.md` 的 add 说明：每次新建生成一个键；结果不明时用同一个键重试，不换新键 | — |
+
+验证（2026-12-10，Linux 临时副本）：`todo-add-request.test.ts` 9 个用例全部通过，覆盖同键重试、异内容冲突、不传键、
+reserved 后中断、写入 Todo 后中断、删除后重试、归档与清理后重试、4 个进程并发、键格式校验。
+未做：真实宿主里一次「回复丢失后重试」的使用；没有给已有数据补请求记录（老 Todo 没有请求 ID，也不需要）。
+
+
+## 11. 批次一实现记录（2026-12-10，未提交）
+
+按 §4 实现。没有新增存储状态：建议每次从已存记录现算。
+
+| 项 | 做法 | 备注 |
+| --- | --- | --- |
+| Next 投影 | core `execution/next.ts` 的 `suggestNext(todo, {execution?, pending?})`，返回 `action`、`reason`、`sources`、`needs_user`、`workflow_revision`、`workspace_observation=not_observed`、`recorded_next` | 纯函数，不调用模型、不看文件、不执行任何动作 |
+| 优先级 | 在途外部请求或待恢复的 restore → 已结束的 Todo → 无执行（activate）→ 非受管执行（propose_plan）→ 停止/暂停请求 → 结果不明的操作 → 已返回待采纳 → 运行中 → 收尾中 → 已收尾 → 计划未确认 → 未绑定工作区 → 未 yield → 检查（blocked → failed/stale → 缺失）→ 全部通过时请用户决定是否完成 | 只看当前计划、attempt、epoch 下、针对当前候选的最新检查；旧候选上的通过不算数 |
+| 来源 | 每条建议列出它依据的记录：Todo、execution、control、operation、closing、plan、attempt、yield、check、remote_effect、pending_transition，各带 ID 和时间 | 时间取记录自身的时间，不用读取时间冒充 |
+| 历史 Next | `execution.next` 原样放在 `recorded_next`，与建议分开 | 不删除、不当命令 |
+| MCP | `todo_context` 返回 `next_suggestion`；在途 PR/claim 请求（remote effect）作为 pending 传入 | `readiness=null` 不变 |
+| 路由 | start-task Prompt、MCP instructions、start-task Skill：新的被跟踪开发任务默认先用 `todo_plan` 确认受管计划；只要求设计时只交付设计；已有非受管执行先展示记录再确认范围 | execution 组关闭时说明缺失并给出 `contribbot_tools`，用户选择后才走非受管记录 |
+| 错误提示 | 对受管执行手写 phase 仍然拒绝，错误里给出精确 todo_id、execution_id、当前 workflow_revision、建议动作，以及该用哪个工具 | 门禁不放松 |
+
+验证（2026-12-10，Linux 临时副本）：core `next.test.mjs` 10 个用例；mcp `local.test.ts` 新增 2 个（真实 `context` 命令从
+未激活到绑定、到全部检查通过）、`tool-groups.test.ts` 新增 Prompt 路由（execution 组开/关）、`todo-store.test.ts` 新增
+受管 phase 拒绝提示；全量回归结果见当天进度。
+
+未做：
+
+| 项 | 原因 | 备注 |
+| --- | --- | --- |
+| 本地应用 API 的 Todo 详情带 Next | 在途 PR/claim 请求的日志读取目前只在 mcp 包；不读它会漏掉最该先处理的事 | 先把该读取移到 core，再加到 `GET /todos/{id}` |
+| 执行助手 inspect 后的“已观察”建议 | §4.2 的“本地观察”一行：需要执行助手把 inspect 结果与同一候选对上 | 当前建议一律标 not_observed |
+| 真实宿主试用 | 只能由你在 Mac 上用 | 单元测试只验证工具契约，不验证助手是否照做 |
