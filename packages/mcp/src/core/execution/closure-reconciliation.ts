@@ -5,16 +5,16 @@ import { getIssue, getIssueComments } from '../clients/github.js'
 import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import {
   issueCloseLockKey, issueCloseReceiptPath, issueDispatchSchema, parseIssueCloseReceipt, readIssueCloseReceipt,
-} from '../storage/issue-close-journal.js'
-import type { IssueCloseIdentity, IssueCloseReceipt } from '../storage/issue-close-journal.js'
+} from 'contribbot-core/todo/issue-close-journal'
+import type { IssueCloseIdentity, IssueCloseReceipt } from 'contribbot-core/todo/issue-close-journal'
 import { withClaimLock } from '../tools/core/todo-claim.js'
-import { repositoryRefSchema, sameRepository } from '../utils/repository-ref.js'
+import { repositoryRefSchema, sameRepository } from 'contribbot-core/repository/ref'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate, verifyCandidateManifest } from './candidate.js'
-import { candidateReferenceSchema, closingSchema, processHandleSchema } from './contracts.js'
-import type { CandidateReference, WorkflowState } from './contracts.js'
+import { candidateReferenceSchema, closingSchema, processHandleSchema } from 'contribbot-core/execution/contracts'
+import type { CandidateReference, WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace, localMachine } from './processes.js'
-import { activeControl, transitionWorkflow } from './workflow.js'
+import { activeControl, transitionWorkflow } from 'contribbot-core/execution/workflow'
 
 const text = z.string().trim().min(1).max(16_384)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)

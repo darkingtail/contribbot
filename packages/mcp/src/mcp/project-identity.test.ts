@@ -5,9 +5,10 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer } from './server.js'
+import { selectionFor } from './tool-groups.js'
 import { RepoConfig } from '../core/storage/repo-config.js'
-import { UpstreamStore } from '../core/storage/upstream-store.js'
-import { projectDirectory, repositoryDigest, type RepositoryRef } from '../core/utils/repository-ref.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
+import { projectDirectory, repositoryDigest, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 describe('structured project identity', () => {
   let home: string
@@ -30,7 +31,7 @@ describe('structured project identity', () => {
       parent: { status: 'unknown' },
       tracking: { status: 'pending' },
     })
-    server = createServer()
+    server = createServer({ tools: selectionFor('full') })
     client = new Client({ name: 'identity-test', version: '0.0.0' })
     const [a, b] = InMemoryTransport.createLinkedPair()
     await Promise.all([client.connect(a), server.connect(b)])
@@ -121,10 +122,11 @@ describe('structured project identity', () => {
   it('exposes the same complete source schema on every upstream entry point', async () => {
     const { tools } = await client.listTools()
     const required = [
-      'upstream_sync_check', 'upstream_detail', 'upstream_update', 'upstream_daily',
+      'upstream_update', 'upstream_daily',
       'upstream_daily_act', 'upstream_daily_skip_noise', 'upstream_compact',
     ]
-    const optional = ['upstream_list', 'issue_create']
+    // upstream_sync_check (history mode) and upstream_list (overview) take the source optionally.
+    const optional = ['upstream_sync_check', 'upstream_list', 'issue_create']
     for (const name of [...required, ...optional]) {
       const tool = tools.find(item => item.name === name)
       expect(tool, name).toBeDefined()
@@ -150,7 +152,7 @@ describe('structured project identity', () => {
   it.each([
     { name: 'upstream_sync_check', args: {} },
     { name: 'upstream_list', args: {} },
-    { name: 'upstream_detail', args: { version: 'v1' } },
+    { name: 'upstream_list', args: { version: 'v1' } },
     { name: 'upstream_update', args: { version: 'v1', item_index: 1, status: 'done' } },
     { name: 'upstream_daily', args: {} },
     { name: 'upstream_daily_act', args: { sha: 'abc123', action: 'skip' } },
@@ -186,7 +188,7 @@ describe('structured project identity', () => {
     })
     expect(update.isError).not.toBe(true)
     const detail = await client.callTool({
-      name: 'upstream_detail', arguments: { repo: repository, upstream_repo: second, version: 'v1' },
+      name: 'upstream_list', arguments: { repo: repository, upstream_repo: second, version: 'v1' },
     })
     expect(detail.isError).not.toBe(true)
     expect(JSON.stringify(detail.content)).toContain('Second only')
@@ -224,7 +226,7 @@ describe('first GitLab initialization through MCP', () => {
       forked_from_project: { path_with_namespace: 'parent/app' },
     }))
     vi.stubGlobal('fetch', fetchMock)
-    server = createServer()
+    server = createServer({ tools: selectionFor('full') })
     client = new Client({ name: 'gitlab-init-test', version: '0.0.0' })
     const [a, b] = InMemoryTransport.createLinkedPair()
     await Promise.all([client.connect(a), server.connect(b)])

@@ -52,7 +52,7 @@ describe('six-state lifecycle through MCP stdio', () => {
     expect(first.structuredContent).toMatchObject({ archived: false, todo: { status: 'cancelled', executions: [] } })
     expect((await cancel()).isError).not.toBe(true)
     expect(store.listArchived()).toEqual([])
-    const reopened = await client.callTool({ name: 'todo_reopen', arguments: { repo: repoRef, item: todoId } })
+    const reopened = await client.callTool({ name: 'todo_maintain', arguments: { repo: repoRef, action: 'reopen', item: todoId } })
     expect(reopened.isError, JSON.stringify(reopened)).not.toBe(true)
     const before = readFileSync(join(directory, 'todos.yaml'), 'utf8')
     expect((await cancel()).isError).toBe(true)

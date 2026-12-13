@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer } from './server.js'
+import { selectionFor } from './tool-groups.js'
 import { RepoConfig } from '../core/storage/repo-config.js'
 import { TodoStore } from '../core/storage/todo-store.js'
-import { RemoteEffects } from '../core/storage/remote-effects.js'
-import { projectDirectory, type RepositoryRef } from '../core/utils/repository-ref.js'
+import { RemoteEffects } from 'contribbot-core/todo/remote-effects'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { createPull } from '../core/clients/github.js'
 
 vi.mock('../core/clients/github.js', async (importOriginal) => ({
@@ -34,7 +35,7 @@ describe('pr_create MCP destination', () => {
     })
     store = new TodoStore(projectDirectory(repo))
     vi.mocked(createPull).mockReset()
-    server = createServer()
+    server = createServer({ tools: selectionFor('full') })
     client = new Client({ name: 'pr-target-test', version: '0.0.0' })
     const [a, b] = InMemoryTransport.createLinkedPair()
     await Promise.all([client.connect(a), server.connect(b)])

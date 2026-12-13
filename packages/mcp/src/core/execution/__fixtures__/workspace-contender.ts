@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { TodoStore } from '../../storage/todo-store.js'
-import type { WorkflowRequest } from '../contracts.js'
+import type { WorkflowRequest } from 'contribbot-core/execution/contracts'
 
 const input = JSON.parse(readFileSync(process.argv[2]!, 'utf8')) as {
   directory: string

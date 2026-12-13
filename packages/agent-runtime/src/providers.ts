@@ -1,39 +1,26 @@
 import type { RuntimeOutcome } from './transport.js'
 
-export type AdvisorRuntime = 'claude' | 'codex'
+/** Native one-shot adapters: the P1 control group, removed in P2 when every profile uses ACP. */
+export type NativeAdapter = 'claude' | 'codex'
 
 export interface ProviderBindingInput {
   model: string | null
 }
 
 export interface ProviderProtocolBinding {
-  runtime: AdvisorRuntime
+  adapter: NativeAdapter
   protocol: 'native-oneshot'
   argv(binding: ProviderBindingInput): string[]
   decode(stdout: string, exitCode: number | null): Pick<RuntimeOutcome, 'text' | 'outcome' | 'reason'>
   terminal(stdout: string): boolean
 }
 
-export const providerRequiredFlags: Readonly<Record<AdvisorRuntime, readonly string[]>> = {
+export const providerRequiredFlags: Readonly<Record<NativeAdapter, readonly string[]>> = {
   claude: [
     '--safe-mode', '--tools', '--strict-mcp-config', '--mcp-config', '--permission-mode', '--permission-prompts',
     '--no-session-persistence', '--disable-slash-commands', '--output-format', '--verbose',
   ],
   codex: ['--sandbox', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--json', '--skip-git-repo-check', '--color'],
-}
-
-export function providerDisclosure(runtime: AdvisorRuntime, executableHash: string, version: string, model?: string) {
-  return [
-    `Runtime: ${runtime}; version: ${version}; executable SHA-256: ${executableHash}; binding: 1.`,
-    `Requested model: ${model ?? 'runtime default (not independently verified)'}.`,
-    runtime === 'claude'
-      ? 'Model tools are disabled. This is not an OS sandbox of the CLI executable.'
-      : 'Model commands use the runtime read-only sandbox with approval escalation disabled. Reads are not confined to the packet.',
-    'The local CLI may send content to a remote model service. Selected packets are not a confidentiality sandbox.',
-    'The runtime may read other files accessible to this OS account. It may write its own logs/auth/session metadata.',
-    'Only selected content is intentionally packaged; credential screening cannot detect every possible secret.',
-    'Advice is not acceptance, evidence, permission or a Todo completion decision. No automatic retry or provider fallback.',
-  ].join('\n')
 }
 
 function jsonLines(stdout: string): Record<string, unknown>[] {
@@ -45,7 +32,7 @@ function jsonLines(stdout: string): Record<string, unknown>[] {
 }
 
 const claude: ProviderProtocolBinding = {
-  runtime: 'claude', protocol: 'native-oneshot',
+  adapter: 'claude', protocol: 'native-oneshot',
   terminal: stdout => jsonLines(stdout).some(event => event.type === 'result' && typeof event.is_error === 'boolean'),
   argv: binding => [
     '-p', '--safe-mode', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
@@ -67,7 +54,7 @@ const claude: ProviderProtocolBinding = {
 }
 
 const codex: ProviderProtocolBinding = {
-  runtime: 'codex', protocol: 'native-oneshot',
+  adapter: 'codex', protocol: 'native-oneshot',
   terminal: stdout => jsonLines(stdout).some(event => ['turn.completed', 'turn.failed'].includes(String(event.type))),
   argv: binding => [
     '-a', 'never', 'exec', '--sandbox', 'read-only', '--ephemeral', '--ignore-user-config',
@@ -89,4 +76,4 @@ const codex: ProviderProtocolBinding = {
   },
 }
 
-export const nativeBindings: Readonly<Record<AdvisorRuntime, ProviderProtocolBinding>> = { claude, codex }
+export const nativeBindings: Readonly<Record<NativeAdapter, ProviderProtocolBinding>> = { claude, codex }

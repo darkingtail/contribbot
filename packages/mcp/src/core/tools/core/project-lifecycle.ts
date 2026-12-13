@@ -1,7 +1,7 @@
 import { RepoConfig } from '../../storage/repo-config.js'
 import type { ProjectStatus } from '../../enums.js'
 import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
-import { repositoryDisplay, type RepositoryInput } from '../../utils/repository-ref.js'
+import { repositoryDisplay, type RepositoryInput } from 'contribbot-core/repository/ref'
 
 /** Read-only, including for an unconfigured repository. Never initializes/reactivates it. */
 export async function projectStatus(repo: RepositoryInput): Promise<string> {
@@ -35,7 +35,7 @@ async function setStatus(repo: RepositoryInput, status: ProjectStatus): Promise<
     `**${before} → ${status}**`, '',
     'Todos, knowledge, upstream tracking and patrol history are preserved. GitHub is unchanged.',
     status === 'archived'
-      ? 'Excluded from the default project list. New patrol/resume attempts are blocked. An already running patrol is not cancelled. Use project_restore to resume maintenance.'
+      ? 'Excluded from the default project list. New patrol/resume attempts are blocked. An already running patrol is not cancelled. Use project_lifecycle(action=restore) to resume maintenance.'
       : 'Included in the default project list again. No patrol has been started.',
   ].join('\n')
 }

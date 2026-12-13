@@ -23,6 +23,7 @@
     }
   },
   "dependencies": {
+    "ajv": "^8.18.0",
     "contribbot-agent-runtime": "workspace:*",
     "contribbot-core": "workspace:*"
   },
@@ -35,6 +36,6 @@
     "dev": "node --conditions=contribbot-source --import tsx src/cli.ts",
     "build": "node ../../scripts/compile-package.mjs --package runner --mode build",
     "typecheck": "node ../../scripts/compile-package.mjs --package runner --mode typecheck",
-    "test": "pnpm --filter contribbot-platform build && pnpm --filter contribbot-core build && pnpm --filter contribbot-agent-runtime build && pnpm build && node --test test/smoke.test.mjs && vitest run"
+    "test": "pnpm --filter contribbot-platform build && pnpm --filter contribbot-core build && pnpm --filter contribbot-agent-runtime build && pnpm build && node --test test/smoke.test.mjs test/provider-exec.test.mjs && vitest run"
   }
 }

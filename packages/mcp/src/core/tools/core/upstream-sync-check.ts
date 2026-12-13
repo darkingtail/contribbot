@@ -1,14 +1,14 @@
 import { join } from 'node:path'
 import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
-import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { markdownTable } from '../../utils/format.js'
 import { getReleaseByTag, getLatestRelease, searchCommits, parseRepo } from '../../clients/github.js'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { UpstreamStore } from '../../storage/upstream-store.js'
-import { SyncReportStore } from '../../storage/sync-report-store.js'
-import { assertNoSymlinks } from '../../utils/fs.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
+import { SyncReportStore } from 'contribbot-core'
+import { assertNoSymlinks } from 'contribbot-core/storage/paths'
 import type { PRType } from '../../enums.js'
-import { repositoryRefSchema } from '../../utils/repository-ref.js'
+import { repositoryRefSchema } from 'contribbot-core/repository/ref'
 
 interface SyncItem {
   prNumber: number

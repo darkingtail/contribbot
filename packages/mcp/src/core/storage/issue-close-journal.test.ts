@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseIssueCloseReceipt } from './issue-close-journal.js'
+import { parseIssueCloseReceipt } from 'contribbot-core/todo/issue-close-journal'
 import { fixtureRepository } from '../execution/__fixtures__/repository.js'
 
 describe('Issue close journal lifecycle binding', () => {

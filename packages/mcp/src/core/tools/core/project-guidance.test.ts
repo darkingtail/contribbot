@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { projectGuidance, renderGuidance } from './project-guidance.js'
 
 const fixture = vi.hoisted(() => ({ home: '', ghApi: vi.fn() }))

@@ -7,7 +7,7 @@ import { TodoStore } from '../storage/todo-store.js'
 import * as candidates from './candidate.js'
 import { observeCommitDelivery } from './commit-delivery.js'
 import { runLocalCommand } from './local.js'
-import { planDigest } from './workflow.js'
+import { planDigest } from 'contribbot-core/execution/workflow'
 import { fixtureProjectDirectory, fixtureRepository, saveFixtureProjectConfig } from './__fixtures__/repository.js'
 
 const plan = () => ({

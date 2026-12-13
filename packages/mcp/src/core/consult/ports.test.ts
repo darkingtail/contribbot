@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { TodoReadModel } from 'contribbot-core'
-import { digest } from './contracts.js'
-import { ConsultStore } from './store.js'
+import { digest } from 'contribbot-core'
+import { ConsultStore } from 'contribbot-core'
 import { localMachine, observeProcess } from '../execution/processes.js'
 
 let directory: string
@@ -29,11 +29,13 @@ function request(expectedTodo: ReturnType<ConsultStore['todoSnapshot']>) {
       digest: digest('Question'), omitted: [],
     },
     binding: {
-      runtime: 'claude' as const, executable: process.execPath, executable_digest: digest('binary'),
-      runtime_version: 'fixture', binding_version: '1' as const, model: null,
-      protocol: 'native-oneshot' as const, transport: 'pipe' as const,
+      profile: 'fixture-agent', adapter: 'acp', executable: process.execPath, executable_digest: digest('binary'),
+      agent_version: 'fixture', binding_version: '2' as const, model: null,
+      protocol: 'acp' as const, transport: 'acp-stdio' as const,
       execution_location: 'local' as const, model_location: 'unknown' as const,
-      write_boundary: 'tool_free' as const, read_boundary: 'tools_disabled' as const,
+      sandbox: { engine: 'srt' as const, executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary' as const, value: 'os_sandbox_readonly', evidence: 'probed' as const, digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied' as const,
       disclosure: 'Fixture', disclosure_digest: digest('Fixture'),
     },
     authorization: { explicit_once: { source: 'fixture:user', statement: 'Ask once.' } },

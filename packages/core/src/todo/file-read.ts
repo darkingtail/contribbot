@@ -43,10 +43,14 @@ export function readTodoModel(directory: string, todoId: string): TodoReadModel 
   requireNonEmpty(todoId, 'Todo id')
   const todo = readTodoItems(directory).find(item => item.id === todoId)
   if (todo) return project(todo)
-  const canonicalArchive = join(directory, 'todos.archive.yaml')
-  const archived = readItems(existsSync(canonicalArchive) ? canonicalArchive : join(directory, 'archive.yaml'), 'todos.archive.yaml')
-    .find(item => item.id === todoId)
+  const archived = readArchivedTodoItems(directory).find(item => item.id === todoId)
   return archived ? project(archived) : null
+}
+
+/** Archived Todos, read the same way; the legacy `archive.yaml` name is still accepted. */
+export function readArchivedTodoItems(directory: string): TodoItem[] {
+  const canonicalArchive = join(directory, 'todos.archive.yaml')
+  return readItems(existsSync(canonicalArchive) ? canonicalArchive : join(directory, 'archive.yaml'), 'todos.archive.yaml')
 }
 
 export function createFileTodoReadPort(directory: string): TodoReadPort {

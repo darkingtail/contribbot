@@ -28,6 +28,22 @@ importers:
         specifier: ^25.3.0
         version: 25.4.0
 
+  packages/app-server:
+    dependencies:
+      contribbot-core:
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^25.3.0
+        version: 25.4.0
+      tsx:
+        specifier: ^4.21.0
+        version: 4.21.0
+      vitest:
+        specifier: ^4.0.18
+        version: 4.0.18(@types/node@25.4.0)(tsx@4.21.0)(yaml@2.8.2)
+
   packages/core:
     dependencies:
       contribbot-platform:
@@ -92,6 +108,9 @@ importers:
 
   packages/runner:
     dependencies:
+      ajv:
+        specifier: ^8.18.0
+        version: 8.18.0
       contribbot-agent-runtime:
         specifier: workspace:*
         version: link:../agent-runtime
@@ -108,15 +127,6 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@25.4.0)(tsx@4.21.0)(yaml@2.8.2)
-
-  packages/web:
-    dependencies:
-      contribbot-core:
-        specifier: workspace:*
-        version: link:../core
-      yaml:
-        specifier: ^2.8.2
-        version: 2.8.2
 
 packages:
 

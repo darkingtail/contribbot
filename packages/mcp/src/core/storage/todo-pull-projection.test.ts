@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderTodoWorkflow } from './todo-projection.js'
+import { renderTodoWorkflow } from 'contribbot-core/todo/projection'
 import type { TodoItem } from './todo-store.js'
 import { fixtureRepository } from '../execution/__fixtures__/repository.js'
 

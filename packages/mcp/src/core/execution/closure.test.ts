@@ -8,10 +8,11 @@ import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import { captureCandidate } from './candidate.js'
 import { runCheck } from './checks.js'
 import { closeManaged, prepareClosure, finalizeClosure } from './closure.js'
-import { planDigest } from './workflow.js'
-import type { WorkflowCommand, WorkflowPlanInput } from './contracts.js'
+import { planDigest } from 'contribbot-core/execution/workflow'
+import type { WorkflowCommand, WorkflowPlanInput } from 'contribbot-core/execution/contracts'
 import { localMachine } from './processes.js'
-import * as fsUtils from '../utils/fs.js'
+// Spy on core's module: the Todo store and its record files write through it (package boundary K3).
+import * as fsUtils from 'contribbot-core/storage/files'
 
 describe('local managed closure with actual candidate and check artifacts', () => {
   let directory: string

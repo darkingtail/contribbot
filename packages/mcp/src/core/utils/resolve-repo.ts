@@ -1,6 +1,6 @@
 import { RepoConfig } from '../storage/repo-config.js'
 import { getProjectDir } from './config.js'
-import { parseRepositoryInput, repositoryDisplay, type RepositoryInput, type RepositoryRef } from './repository-ref.js'
+import { parseRepositoryInput, repositoryDisplay, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 export interface ResolvedRepository {
   repository: RepositoryRef

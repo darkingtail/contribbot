@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { parseDocument, stringify } from 'yaml'
 import { z } from 'zod'
 import { todayDate } from '../storage/local-date.js'
+import { ConflictError, NotFoundError } from '../storage/errors.js'
 import { safeWriteFileSync } from '../storage/files.js'
 import { assertNoSymlinks } from '../storage/paths.js'
 import { withTodoLock } from '../todo/lock.js'
@@ -34,7 +35,7 @@ export interface DailyCommit {
   ref: string | null
 }
 
-interface DailyData {
+export interface DailyData {
   last_checked: string | null
   commits: DailyCommit[]
 }
@@ -116,6 +117,13 @@ export class UpstreamStore {
   constructor(baseDir: string) {
     this.baseDir = baseDir
     this.yamlPath = join(baseDir, 'upstream.yaml')
+  }
+
+  /** Every tracked source with its versions and daily commits, from one read of the file. */
+  snapshot(): Array<{ repository: RepositoryRef, versions: UpstreamVersion[], daily: DailyData }> {
+    return Object.values(this.load()).map(source => ({
+      repository: source.repository, versions: source.versions, daily: source.daily,
+    }))
   }
 
   listRepos(): RepositoryRef[] {
@@ -241,6 +249,34 @@ export class UpstreamStore {
 
       this.save(data)
     })
+  }
+
+  /**
+   * Records a decision on one daily commit, found by its full SHA, only while it still has the
+   * action the caller saw (null: undecided). Repeating the same decision changes nothing. Used by
+   * the local app API (B2), which offers only `skip`; other actions reach GitHub and stay in MCP.
+   */
+  decideDailyCommit(
+    sourceDigest: string,
+    sha: string,
+    action: DailyCommitAction,
+    expected: DailyCommitAction | null,
+  ): { source: RepositoryRef, commit: DailyCommit, changed: boolean } {
+    const decided = this.update<{ source: RepositoryRef, commit: DailyCommit, changed: boolean } | null>(null, (data) => {
+      // Sources are keyed by repository digest (checked on read).
+      const entry = data[sourceDigest]
+      const commit = entry?.daily.commits.find(item => item.sha === sha)
+      if (!entry || !commit) return null
+      if (commit.action === action) return { source: entry.repository, commit, changed: false }
+      if (commit.action !== expected) {
+        throw new ConflictError(`Daily commit ${sha.slice(0, 7)} is ${commit.action ?? 'undecided'}, not ${expected ?? 'undecided'}; re-read and decide again.`)
+      }
+      commit.action = action
+      this.save(data)
+      return { source: entry.repository, commit, changed: true }
+    })
+    if (!decided) throw new NotFoundError(`No daily commit ${sha} for upstream source ${sourceDigest}.`)
+    return decided
   }
 
   /**

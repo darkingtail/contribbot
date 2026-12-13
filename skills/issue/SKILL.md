@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository> [action] [args...]
+  tool-groups: "delivery"
+  optional-tool-groups: "github"
 ---
 
 # Issue — Issue 管理
 
 通过 MCP 工具管理 Issues。
+
+> 工具组：需要 `delivery`（默认开启）。可选 `github`（默认关闭）：下文用到该组工具的步骤，未开启时改用宿主自己的 GitHub 能力（例如 `gh`），`gh` 命令加 `-R {owner}/{repo}`（GitHub.com 的 path）。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 前置
 
@@ -28,6 +32,11 @@ metadata:
 | 创建 issue | create | `issue_create` |
 | 关闭 issue | close | `issue_close` |
 | 写评论 | comment | `comment_create` |
+
+`issue_create`、`issue_close` 属于默认开启的 delivery 组（同时更新本地 Todo / 上游记录）。
+`issue_list`、`issue_detail`、`comment_create` 属于 github 组，默认关闭；未开启时分别用
+`gh issue list`、`gh issue view <n> --comments`、`gh issue comment <n>`，参数含义与下文相同。
+评论是公开写入，无论用哪种方式都先给用户看正文并得到确认。
 
 ---
 

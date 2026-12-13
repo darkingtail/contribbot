@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { assertClosureCoverage, completionCoverage, createWorkflow, normalizeWorkflow, planDigest, transitionWorkflow, workflowReadiness } from './workflow.js'
-import type { ClosureIntent, WorkflowCommand, WorkflowPlanInput, WorkflowState } from './contracts.js'
+import { assertClosureCoverage, completionCoverage, createWorkflow, normalizeWorkflow, planDigest, transitionWorkflow, workflowReadiness } from 'contribbot-core/execution/workflow'
+import type { ClosureIntent, WorkflowCommand, WorkflowPlanInput, WorkflowState } from 'contribbot-core/execution/contracts'
 import { fixtureRepository } from './__fixtures__/repository.js'
 
 const sha = 'a'.repeat(64)

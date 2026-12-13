@@ -1,6 +1,6 @@
 import { getPull, getPullChecks, ghApi, parseRepo } from '../../clients/github.js'
 import { markdownTable, relativeTime, truncate } from '../../utils/format.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 interface WorkflowRun {
   id: number

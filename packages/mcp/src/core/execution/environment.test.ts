@@ -1,7 +1,7 @@
 import { release } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Candidate } from './candidate.js'
-import { checkCommandSchema } from './contracts.js'
+import { checkCommandSchema } from 'contribbot-core/execution/contracts'
 import {
   assertDependencyInputs, captureRunnerEnvironment, checkEnvironmentSchema,
   observeDependencyInputs, verifyDependencyObservation,

@@ -26,7 +26,7 @@ class FakeMcpClient:
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
         self.calls.append((name, arguments))
-        if name == "project_status":
+        if name == "project_lifecycle":
             return json.dumps({"repo": arguments["repo"], "status": "active"})
         if name == "patrol_record":
             assert json.loads(arguments["snapshot_json"])["repo"] == REPO_DATA
@@ -52,24 +52,24 @@ async def test_archived_project_blocks_before_observations_or_record_writes(oper
     class ArchivedMcp(FakeMcpClient):
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
             self.calls.append((name, arguments))
-            assert name == "project_status"
+            assert name == "project_lifecycle"
             return json.dumps({"repo": REPO_DATA, "status": "archived"})
 
     mcp = ArchivedMcp()
     runner = PatrolRunner(mcp, FakeAnalyzer())
-    with pytest.raises(ArchivedProjectError, match="project_restore"):
+    with pytest.raises(ArchivedProjectError, match=r"project_lifecycle\(action=restore\)"):
         if operation == "run":
             await runner.run("owner/repo")
         else:
             await runner.resume("owner/repo", "old-run")
-    assert [name for name, _ in mcp.calls] == ["project_status"]
+    assert [name for name, _ in mcp.calls] == ["project_lifecycle"]
 
 
 @pytest.mark.asyncio
 async def test_unknown_lifecycle_fails_closed() -> None:
     class UnknownMcp(FakeMcpClient):
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
-            assert name == "project_status"
+            assert name == "project_lifecycle"
             return '{"status":"unknown"}'
 
     with pytest.raises(ValueError, match="lifecycle"):
@@ -144,7 +144,7 @@ async def test_patrol_runs_the_closed_loop_and_records_audit_artifacts() -> None
     )
 
     names = [name for name, _ in mcp.calls]
-    assert names[:2] == ["project_status", "repo_config"]
+    assert names[:2] == ["project_lifecycle", "repo_config"]
     assert set(OBSERVATION_TOOLS).issubset(names)
     assert "knowledge_propose_update" in names
     assert names[-1] == "patrol_record"
@@ -265,6 +265,6 @@ async def test_resume_executes_a_previously_skipped_action_without_reanalysis() 
     )
 
     names = [name for name, _ in mcp.calls]
-    assert names == ["project_status", "patrol_run_get", "todo_add", "todo_detail", "patrol_record"]
+    assert names == ["project_lifecycle", "patrol_run_get", "todo_add", "todo_detail", "patrol_record"]
     assert result.actions[0].status == "completed"
     assert result.run.id == "run-1"

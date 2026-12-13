@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse, stringify } from 'yaml'
 import { todayDate } from '../utils/format.js'
-import { assertNoSymlinks, safeWriteFileSync } from '../utils/fs.js'
+import { assertNoSymlinks } from 'contribbot-core/storage/paths'
+import { safeWriteFileSync } from 'contribbot-core/storage/files'
 
 export const BOUNTY_RAILS = ['arc-usdc', 'github-sponsors', 'manual'] as const
 export type BountyRail = typeof BOUNTY_RAILS[number]

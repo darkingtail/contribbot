@@ -6,7 +6,7 @@ import {
   projectDirectory,
   type RepositoryInput,
   type RepositoryRef,
-} from './repository-ref.js'
+} from 'contribbot-core/repository/ref'
 
 export function getGitHubToken(): string | undefined {
   return process.env.GITHUB_TOKEN

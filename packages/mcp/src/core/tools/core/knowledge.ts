@@ -1,18 +1,18 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { RepoConfig } from '../../storage/repo-config.js'
 import { validatePathSegment } from '../../utils/config.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import { parseFrontmatter } from '../../utils/frontmatter.js'
-import { assertNoSymlinks } from '../../utils/fs.js'
-import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { assertNoSymlinks } from 'contribbot-core/storage/paths'
+import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { knowledgeDirectory, knowledgeEntryPath, listKnowledgeEntries } from 'contribbot-core/knowledge/entries'
 
 export function getKnowledgeDir(repository: RepositoryRef): string {
-  return join(projectDirectory(repository), 'knowledge')
+  return knowledgeDirectory(projectDirectory(repository))
 }
 
 export function getKnowledgePath(repository: RepositoryRef, knowledgeName: string): string {
-  return join(getKnowledgeDir(repository), validatePathSegment(knowledgeName), 'README.md')
+  return knowledgeEntryPath(projectDirectory(repository), knowledgeName)
 }
 
 export function knowledgeExists(repository: RepositoryRef, knowledgeName: string): boolean {
@@ -32,22 +32,7 @@ export function listProjectKnowledge(repository: RepositoryRef): Array<{ name: s
   assertNoSymlinks(dir)
   if (!existsSync(dir)) return []
   assertKnowledgeProject(repository)
-  if (!lstatSync(dir).isDirectory()) throw new Error(`Invalid project knowledge directory: ${dir}`)
-
-  const entries = readdirSync(dir, { withFileTypes: true })
-  if (entries.some(e => e.isSymbolicLink())) throw new Error(`Knowledge directory contains a symbolic link: ${dir}`)
-  return entries
-    .filter(e => e.isDirectory())
-    .map((e) => {
-      const docPath = getKnowledgePath(repository, e.name)
-      assertNoSymlinks(docPath)
-      if (!existsSync(docPath)) return null
-      if (!lstatSync(docPath).isFile()) throw new Error(`Invalid project knowledge document: ${docPath}`)
-      const content = readFileSync(docPath, 'utf-8')
-      const meta = parseFrontmatter(content)
-      return { name: e.name, description: meta.description || meta.name || e.name }
-    })
-    .filter((e): e is NonNullable<typeof e> => e !== null)
+  return listKnowledgeEntries(projectDirectory(repository))
 }
 
 export async function knowledgeList(repo?: RepositoryInput): Promise<string> {

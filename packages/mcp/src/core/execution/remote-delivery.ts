@@ -8,7 +8,7 @@ import { captureCandidate, verifyCandidateManifest } from './candidate.js'
 import type { Candidate } from './candidate.js'
 import { observeCommitDelivery } from './commit-delivery.js'
 import type { CommitObservation } from './commit-delivery.js'
-import type { CandidateReference, WorkflowPlanInput, WorkflowState } from './contracts.js'
+import type { CandidateReference, WorkflowPlanInput, WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace } from './processes.js'
 
 type Delivery = NonNullable<WorkflowPlanInput['deliverables']>[number]

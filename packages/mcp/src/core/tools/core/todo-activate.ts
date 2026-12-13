@@ -1,9 +1,9 @@
 import { getIssue, getIssueComments } from '../../clients/github.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { currentTodoExecution, TodoStore } from '../../storage/todo-store.js'
 import type { TodoDifficulty } from '../../enums.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 import { difficultyLabel, todayDate } from '../../utils/format.js'
 
 export function generateDefaultBranchName(todo: { ref: string | null; title: string; type: string }): string {

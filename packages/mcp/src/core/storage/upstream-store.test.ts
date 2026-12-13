@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { RepositoryRef } from '../utils/repository-ref.js'
-import { UpstreamStore } from './upstream-store.js'
+import type { RepositoryRef } from 'contribbot-core/repository/ref'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
 
 const repository: RepositoryRef = {
   platform: 'github',

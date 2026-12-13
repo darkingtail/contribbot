@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>contribbot</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#/"><span class="brand-mark">c</span><span>contribbot</span></a>
+        <div class="eyebrow">LOCAL DATA VIEW</div>
+        <nav aria-label="Views">
+          <a class="nav-item" data-nav="overview" href="#/"><span>Overview</span></a>
+          <a class="nav-item" data-nav="todos" href="#/todos"><span>Todos</span></a>
+          <a class="nav-item" data-nav="patrol" href="#/patrol"><span>Patrol</span></a>
+        </nav>
+        <div class="sidebar-foot"><span class="status-dot" id="live-dot"></span><span id="live-text">Connecting…</span></div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div><div class="eyebrow" id="page-eyebrow">CONTRIBBOT</div><h1 id="page-title">Overview</h1></div>
+          <div class="top-actions"><span id="last-updated"></span><button class="icon-button" id="refresh" type="button" title="Refresh" aria-label="Refresh">↻</button></div>
+        </header>
+        <section class="content" id="app" aria-live="polite"><div class="loading">Loading…</div></section>
+      </main>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -6,9 +6,9 @@ import { once } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parse, stringify } from 'yaml'
 import { createConsultStorePorts } from './composition.js'
-import { ConsultStore as BaseConsultStore } from './store.js'
-import { digest, reconcileInputSchema } from './contracts.js'
-import type { GrantSpec, TurnResult } from './contracts.js'
+import { ConsultStore as BaseConsultStore } from 'contribbot-core'
+import { digest, reconcileInputSchema } from 'contribbot-core'
+import type { GrantSpec, TurnResult } from 'contribbot-core'
 import { TodoStore } from '../storage/todo-store.js'
 import * as processes from '../execution/processes.js'
 
@@ -35,11 +35,13 @@ function request(workspace: string, requestId = 'request-1') {
       }], body: 'Question', digest: digest('Question'), omitted: [],
     },
     binding: {
-      runtime: 'claude' as const, executable: process.execPath, executable_digest: digest('binary'),
-      runtime_version: 'fixture', binding_version: '1' as const, model: null,
-      protocol: 'native-oneshot' as const, transport: 'pipe' as const,
+      profile: 'fixture-agent', adapter: 'acp', executable: process.execPath, executable_digest: digest('binary'),
+      agent_version: 'fixture', binding_version: '2' as const, model: null,
+      protocol: 'acp' as const, transport: 'acp-stdio' as const,
       execution_location: 'local' as const, model_location: 'unknown' as const,
-      write_boundary: 'tool_free' as const, read_boundary: 'tools_disabled' as const,
+      sandbox: { engine: 'srt' as const, executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary' as const, value: 'os_sandbox_readonly', evidence: 'probed' as const, digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied' as const,
       disclosure: 'Remote model; advice only.', disclosure_digest: digest('Remote model; advice only.'),
     },
     authorization: { explicit_once: decision },
@@ -68,7 +70,7 @@ const handle = () => ({
 function grantSpec(todoId: string): GrantSpec {
   return {
     source: 'todo_grant', todo_id: todoId, workspace: directory,
-    runtimes: [{ runtime: 'claude', disclosure_digest: request(directory).binding.disclosure_digest }],
+    profiles: [{ profile: 'fixture-agent', disclosure_digest: request(directory).binding.disclosure_digest }],
     purposes: ['design'], scope: { categories: ['question'], paths: [] }, max_turns: 1,
   }
 }
@@ -232,7 +234,7 @@ it('versions synthesis with optimistic concurrency and appends user decisions wi
   })
   expect(after.decisions).toHaveLength(1)
   expect(existsSync(join(directory, 'todos.yaml'))).toBe(false)
-  expect(store.history('discussion-1', 'codex').map(item => item.source)).toEqual([expect.stringContaining('decision:d1:')])
+  expect(store.history('discussion-1', 'other-agent').map(item => item.source)).toEqual([expect.stringContaining('decision:d1:')])
 })
 
 it('purges only raw data after exact confirmation, retains audit facts and refuses resurrection', () => {

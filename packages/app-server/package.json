@@ -1,0 +1,34 @@
+{
+  "name": "contribbot-app-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "description": "contribbot local app API: the only data entry point for UIs",
+  "bin": {
+    "contribbot-app": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "contribbot-source": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "contribbot-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.0",
+    "tsx": "^4.21.0",
+    "vitest": "^4.0.18"
+  },
+  "scripts": {
+    "dev": "node --conditions=contribbot-source --import tsx src/cli.ts",
+    "build": "node ../../scripts/compile-package.mjs --package app-server --mode build",
+    "typecheck": "node ../../scripts/compile-package.mjs --package app-server --mode typecheck",
+    "test": "pnpm --filter contribbot-platform build && pnpm --filter contribbot-core build && pnpm build && vitest run"
+  }
+}

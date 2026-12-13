@@ -7,7 +7,7 @@ import { TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
 import { verifyDelegationResult } from './delegation.js'
 import { runLocalCommand } from './local.js'
-import type { WorkflowPlanInput } from './contracts.js'
+import type { WorkflowPlanInput } from 'contribbot-core/execution/contracts'
 import { fixtureProjectDirectory, saveFixtureProjectConfig } from './__fixtures__/repository.js'
 
 describe('isolated delegated candidate integration', () => {

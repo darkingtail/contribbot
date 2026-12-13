@@ -4,7 +4,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, rea
 import type { BigIntStats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { CandidateReference } from './contracts.js'
+import type { CandidateReference } from 'contribbot-core/execution/contracts'
 
 export interface CandidateFile {
   path: string

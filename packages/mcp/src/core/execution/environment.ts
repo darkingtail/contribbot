@@ -2,7 +2,7 @@ import { release } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { Candidate } from './candidate.js'
-import { scopePathSchema } from './contracts.js'
+import { scopePathSchema } from 'contribbot-core/execution/contracts'
 
 const dependencyObservationSchema = z.object({
   path: scopePathSchema,

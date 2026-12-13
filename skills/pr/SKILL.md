@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository> [action] [args...]
+  tool-groups: "todo delivery"
+  optional-tool-groups: "github"
 ---
 
 # PR — Pull Request 管理
 
 通过 MCP 工具管理 Pull Requests。
+
+> 工具组：需要 `todo`、`delivery`（默认开启）。可选 `github`（默认关闭）：下文用到该组工具的步骤，未开启时改用宿主自己的 GitHub 能力（例如 `gh`），`gh` 命令加 `-R {owner}/{repo}`（GitHub.com 的 path）。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 前置
 
@@ -29,6 +33,11 @@ metadata:
 | 更新 PR | update | `pr_update` |
 | 查看 review | reviews | `pr_review_comments` |
 | 回复 review | reply | `pr_review_reply` |
+
+`pr_create` 属于默认开启的 delivery 组（保存与 Todo 的关联）。其余工具属于 github 组，默认关闭；未开启时用
+`gh pr list`、`gh pr view <n>` 加 `gh pr diff <n> --name-only`、`gh pr edit <n>`、
+`gh api repos/{owner}/{repo}/pulls/{n}/comments`、`gh api repos/{owner}/{repo}/pulls/{n}/comments/{comment_id}/replies -f body=...`。
+更新 PR 和回复评论是公开写入，无论用哪种方式都先给用户看内容并得到确认。
 
 ---
 

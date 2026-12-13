@@ -1,7 +1,7 @@
 import { getCommitDetail, getCompareCommits, parseRepo } from '../../clients/github.js'
 import type { CompareResult, GitHubCommitDetail, GitHubPullFile } from '../../clients/github.js'
 import { markdownTable, truncate } from '../../utils/format.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 const MAX_PATCH_CHARS = 4_000
 

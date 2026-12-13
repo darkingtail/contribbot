@@ -36,6 +36,9 @@ CLI 与 MCP 仍须使用同一套任务数据；缺能力时停止并报告具�
    使用返回的 `workflow_revision` 作为下一次变更的 `expected_revision`：
    已激活但尚未启用版本化执行时为 `0`，已有 workflow 时为其当前版本；
    没有 execution 时为 `null`，应先激活，不能把查询当成自动启用。
+   `next_suggestion` 是从存储记录派生的下一步建议（`action`、`reason`、`sources`、
+   `needs_user`）。先处理停止请求、在途或结果不明的操作和未完成收尾，再谈计划、实施和检查；
+   它不是授权，也不代表看过当前文件。`recorded_next` 是历史文本，分开展示。
 3. 调查代码与用户改动，提出目标、非目标、文件范围、步骤与行为验收。
    小任务可以只有一个步骤。验收应能证明结果，不能只检测关键词或运行无关命令。
    同时展示 execution.goal（整个 Todo 的目标）与本次计划范围。
@@ -112,7 +115,7 @@ squash/rebase 后的合并 SHA。目录范围递归，文件集合、blob 和 Gi
 ID 冲突时核对原请求，不通过随机更换 ID 重复副作用。
 
 `document_projection` 是 Todo Markdown 与存储状态的同步情况，不是验收结论。
-`outdated` / `blocked` 时先核对原因，再用 `todo_resume` 修复展示；不能重跑已完成工作。
+`outdated` / `blocked` 时先核对原因，再用 `todo_context(mode=resume)` 修复展示；不能重跑已完成工作。
 该操作也适用于归档任务，不递增 workflow revision。只编辑受管理区域以外的正文；
 里面的计划、检查、候选与结论由 YAML 单向生成，手写 passed 不会使任务通过。
 
@@ -193,7 +196,7 @@ contribbot-exec <action> --schema
 
 ## 恢复与收尾
 
-换会话先 `todo_resume` 读取计划、执行、操作和 Next，再用本地 `inspect` 核对当前候选。
+换会话先 `todo_context(mode=resume)` 读取计划、执行、操作和 Next，再用本地 `inspect` 核对当前候选。
 有完整命令回执时使用本地 `recover`，它补登记既有结果，不重新执行命令。
 本地检查可用 `observe`（Todo/execution/operation 精确 ID）查询原助手、
 每次检查专用的独立执行进程（supervisor）和直属命令：
@@ -330,7 +333,7 @@ changes_review 和 unresolved。不能从模板直接填出“已停止”；原
 有工作区时必须由原负责人先 yield，工具再捕获实际候选；纯设计无 attempt 时
 不伪造工作区。明确继续或撤回停止用本地 `continue`，另带真实 `decision`；
 它保留同一个执行/attempt、增加 epoch、清空 yield，旧检查不能充当新检查。
-`resume` 和 MCP `todo_resume` 不执行此动作，它们仍只恢复上下文与文档。
+`resume` 和 MCP `todo_context(mode=resume)` 不执行此动作，它们仍只恢复上下文与文档。
 
 本地 closing 已准备但尚未完成时，用 `cancel-close` 传精确的当前 control_id、
 closure_id、原 actor 和请求版本，撤回可逆的收尾预留后再安顿。它不取消 Todo，

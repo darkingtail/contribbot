@@ -3,8 +3,9 @@ import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { stringify } from 'yaml'
 import { assertDirectoryIdentity, loadRepoConfig, parseConfig, repoConfigSchema, type RepoConfigData } from 'contribbot-core/repository/config'
-import { assertNoSymlinks, safeWriteFileSync } from '../utils/fs.js'
-import { repositoryIdentityKey } from '../utils/repository-ref.js'
+import { assertNoSymlinks } from 'contribbot-core/storage/paths'
+import { safeWriteFileSync } from 'contribbot-core/storage/files'
+import { repositoryIdentityKey } from 'contribbot-core/repository/ref'
 
 export * from 'contribbot-core/repository/config'
 

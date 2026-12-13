@@ -56,7 +56,7 @@ function graph(fromSources) {
     const edges = new Set(Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies, ...manifest.devDependencies })
       .filter(dependency => packages.has(dependency)))
     if (fromSources) {
-      for (const file of sources(name === 'contribbot-web' ? directory : resolve(directory, 'src'))) {
+      for (const file of sources(resolve(directory, 'src'))) {
         for (const specifier of imports(readFileSync(file, 'utf8'), file)) {
           const target = packageForImport(specifier, file)
           if (target && target !== name) edges.add(target)
@@ -100,7 +100,6 @@ for (const [name, forbidden] of [
   ['contribbot-core', ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
   ['contribbot-agent-runtime', ['contribbot-mcp', 'contribbot-core', 'contribbot-runner', APP_SERVER]],
   ['contribbot-runner', ['contribbot-mcp', APP_SERVER]],
-  ['contribbot-web', ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
   ['contribbot-platform', ['contribbot-mcp', 'contribbot-core', 'contribbot-runner', 'contribbot-agent-runtime', APP_SERVER]],
   [APP_SERVER, ['contribbot-mcp', 'contribbot-runner', 'contribbot-agent-runtime']],
 ]) {
@@ -112,17 +111,13 @@ for (const [name, forbidden] of [
   })
 }
 
-test('Web uses only explicit Core read subpaths', () => {
-  const { directory } = packages.get('contribbot-web')
-  const allowed = new Set([
-    'contribbot-core/repository/ref', 'contribbot-core/repository/projects',
-    'contribbot-core/todo/file-read', 'contribbot-core/storage/paths',
-  ])
-  for (const file of sources(directory)) {
+test('the data-view frontend is self-contained: it imports only its own files, never a package', () => {
+  // Local app API design §3: the browser reads data only through /api/v1; no Core code ships to it.
+  const directory = resolve(root, 'packages/app-server/public')
+  for (const name of readdirSync(directory).filter(file => file.endsWith('.js'))) {
+    const file = resolve(directory, name)
     for (const specifier of imports(readFileSync(file, 'utf8'), file)) {
-      if (packageForImport(specifier, file) === 'contribbot-core') {
-        assert.ok(allowed.has(specifier), `${file}: ${specifier}`)
-      }
+      assert.match(specifier, /^\.\/[\w-]+\.js$/, `${file}: ${specifier}`)
     }
   }
 })

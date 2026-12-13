@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stringify } from 'yaml'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { contributionStats } from './contribution-stats.js'
 
 const github = vi.hoisted(() => ({

@@ -15,6 +15,7 @@ export type { ProcessHandle as CoreProcessHandle, ProcessMachine, ProcessObserva
 export {
   categorySchema,
   authorizationSchema,
+  BINDING_VERSION,
   bindingSchema,
   databaseSchema,
   decisionSchema,
@@ -36,8 +37,6 @@ export {
   reconciliationSchema,
   releaseObservationSchema,
   resultSchema,
-  runtimeInputSchema,
-  runtimeSchema,
   scopeSchema,
   synthesisSchema,
   textSchema,
@@ -56,7 +55,6 @@ export type {
   Packet,
   PacketInput,
   ReconcileInput,
-  RuntimeInput,
   Scope,
   TodoSnapshot,
   Turn,
@@ -86,3 +84,11 @@ export * from './knowledge/enums.js'
 export { KnowledgeProposalStore } from './knowledge/proposals.js'
 export type { KnowledgeProposal, ProposalInput } from './knowledge/proposals.js'
 export { createFileTodoReadPort, readTodoModel } from './todo/file-read.js'
+export {
+  CAPABILITY_NAMES, CAPABILITY_VALUES, DEFAULT_DENY_READ, PROFILE_ID, PROVIDER_ROLES, ROLE_REQUIREMENTS,
+  ProvidersConfigMissingError, capabilitySchema, checkRole, expandHome, parseProvidersConfig, profileIdSchema,
+  providerAdapterSchema, providersConfigPath, providersConfigSchema, readProvidersConfig, selectProfile,
+} from './provider/config.js'
+export type {
+  CapabilityEvidenceItem, CapabilityName, ProviderProfile, ProviderRole, ProvidersConfig, RoleCheck, SandboxConfig,
+} from './provider/config.js'

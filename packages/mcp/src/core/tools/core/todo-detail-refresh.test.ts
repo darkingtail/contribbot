@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { TodoStore } from '../../storage/todo-store.js'
 import { todoDetail } from './todo-detail.js'
 
@@ -91,7 +91,7 @@ describe('todoDetail PR refresh', () => {
     if (failure === 'unreadable') mkdirSync(path)
     const result = await todoDetail(todo.id!, testRepository)
     expect(result).toContain(`Document projection: ${failure === 'missing' ? 'outdated' : 'blocked'}`)
-    expect(result).toContain('todo_resume')
+    expect(result).toContain('todo_context(mode=resume)')
     expect(result).toContain(todo.id!)
     expect(store.get(0)!.executions[0]!.workflow!.revision).toBe(1)
     expect(github.getPullReviews).not.toHaveBeenCalled()
@@ -120,7 +120,7 @@ describe('todoDetail PR refresh', () => {
     const result = await pending
     expect(result).toContain(`Document projection: ${failure === 'missing' ? 'outdated' : 'blocked'}`)
     expect(result).not.toContain('Document projection: current')
-    expect(result).toContain('todo_resume')
+    expect(result).toContain('todo_context(mode=resume)')
     expect(store.get(0)!.executions[0]!.workflow!.revision).toBe(1)
   })
 })

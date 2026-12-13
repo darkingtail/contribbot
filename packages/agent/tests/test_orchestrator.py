@@ -66,7 +66,7 @@ def test_parse_project_list_keeps_discovery_problems_visible() -> None:
 @pytest.mark.asyncio
 async def test_explicit_archived_project_is_skipped_not_failed(monkeypatch) -> None:
     async def archived(self, repo):
-        raise ArchivedProjectError("Project is archived; use project_restore.")
+        raise ArchivedProjectError("Project is archived; use project_lifecycle(action=restore).")
     monkeypatch.setattr(orchestrator.PatrolRunner, "run", archived)
     monkeypatch.setattr(orchestrator, "ContribbotMcpClient", lambda: object())
     result = await orchestrator.PatrolAllRunner(lambda: object()).run([OWNER_REPO])

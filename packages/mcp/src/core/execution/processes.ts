@@ -7,8 +7,8 @@ import {
 } from 'contribbot-platform'
 import type { ProcessObservation } from 'contribbot-platform/types'
 export type { ProcessObservation } from 'contribbot-platform/types'
-import { processHandleSchema } from './contracts.js'
-import type { ProcessHandle, WorkspaceBinding } from './contracts.js'
+import { processHandleSchema } from 'contribbot-core/execution/contracts'
+import type { ProcessHandle, WorkspaceBinding } from 'contribbot-core/execution/contracts'
 
 export const localMachine = runtimeLocalMachine
 

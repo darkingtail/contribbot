@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TodoStore } from '../storage/todo-store.js'
 import { runLocalCommand } from './local.js'
 import { ExecutionArtifacts } from './artifacts.js'
-import type { WorkflowPlanInput } from './contracts.js'
+import type { WorkflowPlanInput } from 'contribbot-core/execution/contracts'
 import { captureCandidate } from './candidate.js'
 import { finalizeClosure, prepareClosure } from './closure.js'
 import { stringify } from 'yaml'
-import { projectDirectory } from '../utils/repository-ref.js'
+import { projectDirectory } from 'contribbot-core/repository/ref'
 import { RepoConfig } from '../storage/repo-config.js'
 
 const machine = vi.hoisted(() => ({ hostname: null as string | null }))
@@ -249,6 +249,26 @@ describe('local helper user-facing workflow', () => {
     ].join('\n'))
     await expect(call('context', identity())).rejects.toThrow(/identity.*directory/i)
   })
+
+  it('suggests a sourced next step from stored state, kept apart from the recorded next text', async () => {
+    const idle = store.add({ ref: 'idle', title: 'Not yet active', type: 'feature' })
+    expect((await call('context', { todo_id: idle.id })).next_suggestion).toMatchObject({ action: 'activate', workflow_revision: null })
+    const fresh = await call('context', identity())
+    expect(fresh.next_suggestion).toMatchObject({ action: 'propose_plan', workspace_observation: 'not_observed',
+      sources: [{ kind: 'execution', id: executionId, at: expect.any(String) }] })
+    await prepare()
+    expect((await call('context', identity())).next_suggestion).toMatchObject({
+      action: 'bind_workspace', workflow_revision: 2, sources: [{ kind: 'plan', id: 'p' }],
+    })
+    await call('bind', { ...identity(), request_id: 'bind', expected_revision: 2, attempt_id: 'attempt', owner: 'primary', workspace })
+    expect((await call('context', identity())).next_suggestion).toMatchObject({ action: 'implement' })
+  }, 20_000)
+
+  it('suggests the completion decision once every required check passed on the current candidate', async () => {
+    await acceptedReport()
+    const context = await call('context', identity())
+    expect(context.next_suggestion).toMatchObject({ action: 'ask_completion_decision', needs_user: ['Decide whether the work is done.'] })
+  }, 20_000)
 
   it('binds verified repository, captures yield, records explicit user acceptance and closes', async () => {
     await acceptedReport()

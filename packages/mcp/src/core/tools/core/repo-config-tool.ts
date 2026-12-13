@@ -11,7 +11,7 @@ import { markdownTable } from '../../utils/format.js'
 import {
   parseRepositoryInput, projectDirectory, repositoryDisplay, repositoryWebUrl,
   type RepositoryInput, type RepositoryRef,
-} from '../../utils/repository-ref.js'
+} from 'contribbot-core/repository/ref'
 
 interface GitHubIdentity {
   full_name?: string

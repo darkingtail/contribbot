@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, repositoryDigest, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, repositoryDigest, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { createServer } from '../../../mcp/server.js'
+import { selectionFor } from '../../../mcp/tool-groups.js'
 import { listAllKnowledge, readKnowledge } from './knowledge-resources.js'
 
 const github: RepositoryRef = { platform: 'github', instance: 'https://github.com', path: 'team/ui' }
@@ -111,7 +112,7 @@ it('rejects invalid digest, path traversal, and linked knowledge directories', (
 
 it('lists and reads the v3 URI through an MCP client', async () => {
   addKnowledge(privateGitlab, '# Private notes')
-  const server = createServer()
+  const server = createServer({ tools: selectionFor('full') })
   const client = new Client({ name: 'knowledge-resource-test', version: '0.0.0' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   try {

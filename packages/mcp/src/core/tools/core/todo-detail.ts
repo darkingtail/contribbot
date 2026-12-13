@@ -1,13 +1,13 @@
 import { statSync } from 'node:fs'
 import { getPullReviews } from '../../clients/github.js'
 import { TodoStore } from '../../storage/todo-store.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { currentTodoExecution } from '../../storage/todo-store.js'
 import type { TodoItem } from '../../storage/todo-store.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import type { RepositoryInput, RepositoryRef } from '../../utils/repository-ref.js'
+import type { RepositoryInput, RepositoryRef } from 'contribbot-core/repository/ref'
 import { todayDate } from '../../utils/format.js'
-import { formatTodoPullLinks, todoPulls } from '../../storage/todo-pulls.js'
+import { formatTodoPullLinks, todoPulls } from 'contribbot-core/todo/pulls'
 import { formatTodoPullProgress, observeTodoPulls } from './todo-pr-progress.js'
 import { formatConsultations } from '../../consult/projection.js'
 
@@ -150,7 +150,7 @@ export async function todoDetail(item: string, repo?: RepositoryInput): Promise<
 
   let projection = store.recordProjection(todo)
   const projectionNote = () => projection.status === 'not_applicable' ? ''
-    : `\n\nDocument projection: ${projection.status}. ${projection.note} Use todo_resume after resolving document errors; do not replay task operations.`
+    : `\n\nDocument projection: ${projection.status}. ${projection.note} Use todo_context(mode=resume) after resolving document errors; do not replay task operations.`
   const recordRef = todo.ref ?? (projection.status === 'not_applicable' ? undefined : todo.id)
   if (!recordRef || projection.status === 'blocked') {
     return formatTodoBasicInfo(todo, repository) + projectionNote() + pullProgress()

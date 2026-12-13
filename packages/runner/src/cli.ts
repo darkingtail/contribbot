@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
-import { inspectProviderBinding } from 'contribbot-agent-runtime'
-import { idSchema, MAX_PACKET_BYTES, readBounded, reconcileInputSchema } from 'contribbot-core'
+import { idSchema, MAX_PACKET_BYTES, PROVIDER_ROLES, readBounded, reconcileInputSchema } from 'contribbot-core'
+import type { ProviderRole } from 'contribbot-core'
 import { recoverConsultTurn } from './consult.js'
 import { createConsultStore } from './composition.js'
 import { launchConsultWorker } from './supervisor.js'
+import { RoleUnsatisfiedError, inspectForRole } from './providers.js'
+import { ExecUsageError, MAX_PROMPT_BYTES, executeForRole, readOutputSchema } from './provider-exec.js'
 
 function required(value: string | undefined, name: string): string {
   if (!value) throw new Error(`Missing ${name}.`)
@@ -16,12 +18,13 @@ try {
     allowPositionals: true,
     options: {
       schema: { type: 'boolean' },
-      runtime: { type: 'string' }, executable: { type: 'string' }, model: { type: 'string' },
+      profile: { type: 'string' }, role: { type: 'string' }, model: { type: 'string' }, 'data-root': { type: 'string' },
       directory: { type: 'string' }, discussion: { type: 'string' }, turn: { type: 'string' },
       request: { type: 'string' }, 'expected-revision': { type: 'string' },
+      cwd: { type: 'string' }, 'output-schema': { type: 'string' }, timeout: { type: 'string' },
     },
   })
-  const commands = ['provider inspect', 'consult start', 'consult recover', 'consult observe', 'consult reconcile']
+  const commands = ['provider inspect', 'provider exec', 'consult start', 'consult recover', 'consult observe', 'consult reconcile']
   const [area, action] = positionals
   const optionsFor = (allowed: string[]) => {
     for (const name of Object.keys(values)) {
@@ -33,15 +36,59 @@ try {
     console.log(JSON.stringify({ schema_version: 1, kind: 'contribbot-runner', commands }))
   }
   else if (positionals.length !== 2 || !commands.includes(`${area} ${action}`)) {
-    throw new Error('Usage: contribbot-run --schema | provider inspect --runtime <provider> --executable <path> | consult start|recover|observe|reconcile --directory <path> --discussion <id> --turn <id>. Observe requires --expected-revision; reconcile requires --request <JSON file>.')
+    throw new Error('Usage: contribbot-run --schema | provider inspect [--profile <id>] [--role advisor|analyst|worker] [--model <id>] [--data-root <path>] | provider exec --role advisor|analyst|worker [--profile <id>] [--model <id>] [--data-root <path>] [--output-schema <file>] [--cwd <worktree>] [--timeout <seconds>] < prompt (analyst requires --output-schema, worker requires --cwd) | consult start|recover|observe|reconcile --directory <path> --discussion <id> --turn <id>. Observe requires --expected-revision; reconcile requires --request <JSON file>.')
+  }
+  else if (area === 'provider' && action === 'exec') {
+    optionsFor(['profile', 'role', 'model', 'data-root', 'cwd', 'output-schema', 'timeout'])
+    const role = required(values.role, '--role')
+    if (!PROVIDER_ROLES.includes(role as ProviderRole)) throw new Error(`Unknown role ${role}. Use advisor, analyst or worker.`)
+    const timeout = values.timeout === undefined ? undefined : Number(values.timeout)
+    if (timeout !== undefined && (!Number.isInteger(timeout) || timeout < 1 || timeout > 86_400)) throw new Error('--timeout must be whole seconds between 1 and 86400.')
+    let stopped = false
+    const stop = () => { stopped = true }
+    process.once('SIGINT', stop)
+    process.once('SIGTERM', stop)
+    try {
+      const chunks: Buffer[] = []
+      let size = 0
+      for await (const chunk of process.stdin as AsyncIterable<Buffer>) {
+        size += chunk.length
+        if (size > MAX_PROMPT_BYTES) throw new ExecUsageError(`Prompt exceeds ${MAX_PROMPT_BYTES} bytes.`)
+        chunks.push(chunk)
+      }
+      const result = await executeForRole(Buffer.concat(chunks).toString('utf8'), {
+        role: role as ProviderRole,
+        ...(values.profile ? { profile: values.profile } : {}), ...(values.model ? { model: values.model } : {}),
+        ...(values['data-root'] ? { dataRoot: values['data-root'] } : {}), ...(values.cwd ? { cwd: values.cwd } : {}),
+        ...(values['output-schema'] ? { outputSchema: readOutputSchema(values['output-schema']) } : {}),
+        ...(timeout ? { timeoutSeconds: timeout } : {}),
+        aborted: () => stopped,
+      })
+      console.log(JSON.stringify(result))
+      if (result.outcome !== 'returned') process.exitCode = 1
+    }
+    catch (error) {
+      if (!(error instanceof ExecUsageError)) throw error
+      console.log(JSON.stringify({ schema_version: 1, error: { code: 'usage', message: error.message } }))
+      process.exitCode = 2
+    }
   }
   else if (area === 'provider') {
-    optionsFor(['runtime', 'executable', 'model'])
-    const runtime = required(values.runtime, '--runtime')
-    const result = await inspectProviderBinding({
-      runtime, executable: required(values.executable, '--executable'), model: values.model,
-    })
-    console.log(JSON.stringify({ schema_version: 1, binding: result }))
+    optionsFor(['profile', 'role', 'model', 'data-root'])
+    const role = values.role ?? 'advisor'
+    if (!PROVIDER_ROLES.includes(role as ProviderRole)) throw new Error(`Unknown role ${role}. Use advisor, analyst or worker.`)
+    try {
+      const result = await inspectForRole(role as ProviderRole, values.profile, {
+        ...(values['data-root'] ? { dataRoot: values['data-root'] } : {}), ...(values.model ? { model: values.model } : {}),
+      })
+      console.log(JSON.stringify({ schema_version: 1, binding: result.binding, probe: result.probe, role_check: result.role_check }))
+    }
+    catch (error) {
+      if (!(error instanceof RoleUnsatisfiedError)) throw error
+      console.log(JSON.stringify({ schema_version: 1, error: { code: 'role_unsatisfied', message: error.message },
+        role_check: error.check, probe: error.inspection?.probe ?? null }))
+      process.exitCode = 1
+    }
   }
   else {
     optionsFor(['directory', 'discussion', 'turn',

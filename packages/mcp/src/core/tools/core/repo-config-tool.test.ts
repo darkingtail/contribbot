@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ghApi } from '../../clients/github.js'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { getOrInitConfig, repoConfig } from './repo-config-tool.js'
 
 vi.mock('../../clients/github.js', async (importOriginal) => ({

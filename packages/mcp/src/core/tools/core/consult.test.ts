@@ -1,15 +1,15 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { recoverConsultTurn } from 'contribbot-core'
-import { digest } from '../../consult/contracts.js'
+import { digest } from 'contribbot-core'
 import { todoConsultations } from '../../consult/projection.js'
 import { localMachine } from '../../execution/processes.js'
 import { TodoStore } from '../../storage/todo-store.js'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
-import { consultPrepare, consultRequest, consultStatus, consultRead, consultControl, consultDecide, consultPurgeRaw, consultStart, consultStore } from './consult.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { consultPrepare, consultRequest, consultStatus, consultRead, consultControl, consultDecide, consultPurgeRaw, consultStore } from './consult.js'
 
 let home: string
 const repo: RepositoryRef = {
@@ -17,11 +17,13 @@ const repo: RepositoryRef = {
 }
 const decision = { source: 'fixture:user', statement: 'Ask this advisor once with these materials and disclosure.' }
 const binding = {
-  runtime: 'claude' as const, executable: process.execPath, executable_digest: digest('fixture'),
-  runtime_version: 'fixture', binding_version: '1' as const, model: null,
-  protocol: 'native-oneshot' as const, transport: 'pipe' as const,
+  profile: 'fixture-agent', adapter: 'acp', executable: process.execPath, executable_digest: digest('fixture'),
+  agent_version: 'fixture', binding_version: '2' as const, model: null,
+  protocol: 'acp' as const, transport: 'acp-stdio' as const,
   execution_location: 'local' as const, model_location: 'unknown' as const,
-  write_boundary: 'tool_free' as const, read_boundary: 'tools_disabled' as const,
+  sandbox: { engine: 'srt' as const, executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary' as const, value: 'os_sandbox_readonly', evidence: 'probed' as const, digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied' as const,
   disclosure: 'Fixture disclosure', disclosure_digest: digest('Fixture disclosure'),
 }
 
@@ -124,19 +126,6 @@ it('releases an explicitly abandoned reservation that was never dispatched', asy
   const next = await reserve({ request_id: 'request-2', discussion_id: receipt.discussion_id })
   expect(next.receipt).toMatchObject({ replayed: false, discussion_id: receipt.discussion_id })
   expect(next.receipt.turn_id).not.toBe(receipt.turn_id)
-})
-
-it('keeps the old consult_start name as a non-executing migration response', async () => {
-  const directory = projectDirectory(repo)
-  const beforeConfig = readFileSync(join(directory, 'config.yaml'))
-  const beforeEntries = readdirSync(directory).sort()
-  const result = await consultStart({
-    repo, request_id: 'legacy-request', advisor: { runtime: 'claude', executable: process.execPath },
-    packet: { workspace: home, question: 'Legacy request' }, authorization: { explicit_once: decision },
-  })
-  expect(result).toMatchObject({ unsupported: true, replacement: { prepare_tool: 'consult_prepare', request_tool: 'consult_request' } })
-  expect(readFileSync(join(directory, 'config.yaml'))).toEqual(beforeConfig)
-  expect(readdirSync(directory).sort()).toEqual(beforeEntries)
 })
 
 it('returns the original reservation for an identical request and rejects changed content', async () => {

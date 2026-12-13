@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
-import { describeProcessAsync, executableDigest, localMachine } from 'contribbot-agent-runtime'
-import { digest } from 'contribbot-core'
+import { describeProcessAsync, executableDigest, localMachine, policyDigest, profilePolicy } from 'contribbot-agent-runtime'
+import { DEFAULT_DENY_READ, digest } from 'contribbot-core'
 import { createConsultStore } from '../dist/composition.js'
 
 const directory = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -19,16 +19,38 @@ const sourceLauncher = resolve(repository, 'skills/consult/scripts/contribbot-ru
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const packageJson = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8'))
 
-function binding(executable, executableDigestValue = digest('runner-fixture'), runtime = 'claude') {
+// A sandbox stand-in that confines nothing: the runner must notice through the probe and refuse.
+const openSandbox = resolve(repository, 'packages/agent-runtime/test/fixtures/fake-srt-open.mjs')
+
+function binding(executable, executableDigestValue = digest('runner-fixture'), sandbox = {}) {
   const disclosure = 'Runner fixture; no model call is expected.'
   return {
-    runtime, executable, executable_digest: executableDigestValue,
-    runtime_version: 'fixture', binding_version: '1', model: null,
-    protocol: 'native-oneshot', transport: 'pipe', execution_location: 'local', model_location: 'unknown',
-    write_boundary: runtime === 'claude' ? 'tool_free' : 'sandbox_read_only',
-    read_boundary: runtime === 'claude' ? 'tools_disabled' : 'not_confined',
+    profile: 'fixture', adapter: 'acp', executable, executable_digest: executableDigestValue,
+    agent_version: 'fixture', binding_version: '2', model: null,
+    protocol: 'acp', transport: 'acp-stdio', execution_location: 'local', model_location: 'unknown',
+    sandbox: { engine: 'srt', executable: openSandbox, executable_digest: digest('srt'), policy_digest: digest('policy'), ...sandbox },
+    capabilities: [
+      { name: 'write_boundary', value: 'os_sandbox_readonly', evidence: 'probed', digest: digest('probe') },
+      { name: 'output', value: 'text', evidence: 'declared', digest: digest('policy') },
+    ],
+    read_boundary: 'credential_paths_denied',
     disclosure, disclosure_digest: digest(disclosure),
   }
+}
+
+/** providers.yaml under a temporary HOME, and the binding an inspection of it would have produced. */
+async function configuredBinding(home) {
+  const root = join(home, '.contribbot')
+  mkdirSync(root, { recursive: true })
+  writeFileSync(join(root, 'providers.yaml'), JSON.stringify({
+    version: 1, sandbox: { engine: 'srt', executable: openSandbox },
+    profiles: { fixture: { executable: process.execPath } }, roles: { advisor: 'fixture' },
+  }))
+  const spec = { id: 'fixture', adapter: 'acp', executable: process.execPath, args: [], env: [], writable_state: [], network_allow: [], node_env_proxy: false }
+  const context = { sandbox: { engine: 'srt', executable: openSandbox, network_allow: [], deny_read: [...DEFAULT_DENY_READ] }, data_root: root, role: 'advisor', home }
+  return binding(process.execPath, await executableDigest(process.execPath), {
+    executable_digest: await executableDigest(openSandbox), policy_digest: policyDigest(profilePolicy(spec, context)),
+  })
 }
 
 function initializeProject(directory) {
@@ -279,7 +301,6 @@ test('dist Runner executes one injected turn and does not redispatch a settled t
 })
 
 test('source and dist CLIs launch detached workers and settle a bounded provider failure', async () => {
-  const executableDigestValue = await executableDigest(process.execPath)
   for (const [label, command] of [
     ['dist', [cli]],
     ['source', ['--conditions=contribbot-source', '--import', tsx, sourceCli]],
@@ -299,7 +320,7 @@ test('source and dist CLIs launch detached workers and settle a bounded provider
         request_id: `${label}-request`, discussion_id: `${label}-discussion`, purpose: 'design', mode: 'fresh',
         todo_id: null, expected_todo: null,
         packet: { workspace: home, head: null, manifest: [], body, digest: digest(body), omitted: [] },
-        binding: binding(process.execPath, executableDigestValue, 'codex'),
+        binding: await configuredBinding(home),
         authorization: { explicit_once: { source: 'runner-test', statement: 'Run one bounded worker fixture.' } },
       })
       const result = await runNode([...command,
@@ -320,7 +341,7 @@ test('source and dist CLIs launch detached workers and settle a bounded provider
       const expected = {
         text: null, stdout: '', stderr: '', exit_code: null, signal: null,
         integrity: 'ok', outcome: 'failed',
-        reason: `Advisor unavailable: ${probe.reason} Probe digest: ${probe.digest}. No model call was made.`,
+        reason: `Provider unavailable: ${probe.reason} Probe digest: ${probe.digest}. No model call was made.`,
         unresolved: [],
       }
       const content = readFileSync(join(home, 'consult', `${settled.id}.result.json`), 'utf8')

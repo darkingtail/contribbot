@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import {
   knowledgeProposeUpdate,
   knowledgeProposals,

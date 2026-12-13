@@ -1,6 +1,6 @@
 import { ghApi, parseRepo } from '../clients/github.js'
 import type { RepoConfigData, RepoRef } from '../storage/repo-config.js'
-import { repositoryDisplay, sameRepository } from './repository-ref.js'
+import { repositoryDisplay, sameRepository } from 'contribbot-core/repository/ref'
 
 export type RepositoryPermission = 'read' | 'triage' | 'write' | 'maintain' | 'admin' | 'unknown'
 export type RepositoryAccessState = 'reachable' | 'public' | 'forbidden' | 'not_found' | 'api_error'

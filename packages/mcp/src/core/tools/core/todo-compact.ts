@@ -1,6 +1,6 @@
 import { TodoStore } from '../../storage/todo-store.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 export async function todoCompact(
   before?: string,
@@ -30,8 +30,8 @@ export async function todoCompact(
       `> ${archived.length} items · ${withExecutions} with execution history · oldest: ${oldest} · newest: ${newest}`,
       '',
       'Use `before` (date) or `keep` (count) to compact:',
-      '- `todo_compact(before="2025-01-01")` — remove entries before this date',
-      '- `todo_compact(keep=50)` — keep only the latest 50 entries',
+      '- `todo_maintain(action="compact", before="2025-01-01")` — remove entries before this date',
+      '- `todo_maintain(action="compact", keep=50)` — keep only the latest 50 entries',
       '',
       'Removing entries with execution history requires explicit `force=true`.',
     ].join('\n')

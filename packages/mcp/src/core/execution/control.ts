@@ -3,13 +3,13 @@ import { z } from 'zod'
 import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate, verifyCandidateManifest } from './candidate.js'
-import { candidateReferenceSchema } from './contracts.js'
-import type { WorkflowCommand, WorkflowState } from './contracts.js'
+import { candidateReferenceSchema } from 'contribbot-core/execution/contracts'
+import type { WorkflowCommand, WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace } from './processes.js'
-import { activeControl, transitionWorkflow, unresolvedOperations } from './workflow.js'
+import { activeControl, transitionWorkflow, unresolvedOperations } from 'contribbot-core/execution/workflow'
 import { verifyReadiness } from './verification.js'
-import { assertRemoteEffectsSettled } from '../storage/remote-effects.js'
-import { assertNoPendingIssueClose } from '../storage/issue-close-journal.js'
+import { assertRemoteEffectsSettled } from 'contribbot-core/todo/remote-effects'
+import { assertNoPendingIssueClose } from 'contribbot-core/todo/issue-close-journal'
 
 const text = z.string().trim().min(1).max(16_384)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)

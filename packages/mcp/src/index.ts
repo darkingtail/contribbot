@@ -29,10 +29,10 @@ export { projectArchive, projectRestore, projectStatus } from './core/tools/core
 export { ProjectStatus, PROJECT_STATUSES } from './core/enums.js'
 export { projectGuidance } from './core/tools/core/project-guidance.js'
 export {
-  consultStart, consultPrepare, consultRequest, consultStatus, consultRead,
+  consultPrepare, consultRequest, consultStatus, consultRead,
   consultControl, consultDecide, consultPurgeRaw,
 } from './core/tools/core/consult.js'
-export { ConsultStore } from './core/consult/store.js'
+export { ConsultStore } from 'contribbot-core'
 export { createConsultStore } from './core/consult/composition.js'
 export { contributionStats } from './core/tools/core/contribution-stats.js'
 export { todoClaim } from './core/tools/core/todo-claim.js'
@@ -76,17 +76,17 @@ export { commitDetail, compareRefs } from './core/tools/compat/repo-investigatio
 // Storage utilities
 export { inferMode } from './core/storage/repo-config.js'
 export type { ProjectMode } from './core/storage/repo-config.js'
-export { KnowledgeProposalStore } from './core/storage/knowledge-proposal-store.js'
-export type { KnowledgeProposal, ProposalInput } from './core/storage/knowledge-proposal-store.js'
-export { PatrolStore } from './core/storage/patrol-store.js'
-export type { PatrolRunInput, PatrolRunPaths, StoredPatrolRun } from './core/storage/patrol-store.js'
+export { KnowledgeProposalStore } from 'contribbot-core/knowledge/proposals'
+export type { KnowledgeProposal, ProposalInput } from 'contribbot-core/knowledge/proposals'
+export { PatrolStore } from 'contribbot-core/patrol/store'
+export type { PatrolRunInput, PatrolRunPaths, StoredPatrolRun } from 'contribbot-core/patrol/store'
 export { BOUNTY_RAILS, BOUNTY_STATUSES, BountyStore } from './core/storage/bounty-store.js'
 export type { BountyItem, BountyRail, BountySettlement, BountyStatus } from './core/storage/bounty-store.js'
 export { TodoStore, currentTodoExecution } from './core/storage/todo-store.js'
 export type { TodoItem, ArchivedTodoItem, TodoExecution, TodoEvidence, TodoExecutionProgress } from './core/storage/todo-store.js'
 
 // Utilities
-export { safeWriteFileSync } from './core/utils/fs.js'
+export { safeWriteFileSync } from 'contribbot-core/storage/files'
 export { resolveRepo, resolveRepoIdentity } from './core/utils/resolve-repo.js'
 
 // MCP server factory

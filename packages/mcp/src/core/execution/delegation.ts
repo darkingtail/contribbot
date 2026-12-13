@@ -7,10 +7,10 @@ import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate, readCandidateFile, verifyCandidateManifest } from './candidate.js'
 import type { Candidate, CandidateFile } from './candidate.js'
-import { candidateReferenceSchema, hostTaskHandleSchema, processHandleSchema, scopePathSchema } from './contracts.js'
-import type { WorkflowCommand, WorkflowOperation, WorkflowState } from './contracts.js'
+import { candidateReferenceSchema, hostTaskHandleSchema, processHandleSchema, scopePathSchema } from 'contribbot-core/execution/contracts'
+import type { WorkflowCommand, WorkflowOperation, WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace, localMachine } from './processes.js'
-import { assertDispatchAllowed } from './workflow.js'
+import { assertDispatchAllowed } from 'contribbot-core/execution/workflow'
 
 const text = z.string().trim().min(1).max(16_384)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)

@@ -5,11 +5,14 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository>
+  tool-groups: "project upstream delivery"
 ---
 
 # Project Onboard — 新项目接入
 
 通过 MCP 工具将新项目接入 contribbot 追踪体系。
+
+> 工具组：需要 `project`、`upstream`、`delivery`（默认开启）。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 前置
 

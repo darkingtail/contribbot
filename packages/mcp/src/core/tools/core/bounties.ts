@@ -4,7 +4,7 @@ import { RepoConfig } from '../../storage/repo-config.js'
 import { markdownTable } from '../../utils/format.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
 import { parseRepo } from '../../clients/github.js'
-import { repositoryDisplay, type RepositoryInput } from '../../utils/repository-ref.js'
+import { repositoryDisplay, type RepositoryInput } from 'contribbot-core/repository/ref'
 
 export interface BountyCreateInput {
   ref?: string | null

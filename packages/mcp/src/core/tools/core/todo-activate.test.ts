@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TodoStore } from '../../storage/todo-store.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { generateDefaultBranchName, todoActivate } from './todo-activate.js'
 import { todoDone } from './todos.js'
 

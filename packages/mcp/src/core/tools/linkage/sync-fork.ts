@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 import { RepoConfig } from '../../storage/repo-config.js'
 import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
 import { assertForkSyncAccess } from '../../utils/repository-access.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 const execFileAsync = promisify(execFile)
 

@@ -1,6 +1,6 @@
 import { parseRepo, getCurrentUser, searchIssues } from '../../clients/github.js'
 import { markdownTable } from '../../utils/format.js'
-import { repositoryDisplay, type RepositoryInput } from '../../utils/repository-ref.js'
+import { repositoryDisplay, type RepositoryInput } from 'contribbot-core/repository/ref'
 import { listStoredProjects } from './project-list.js'
 
 function listAllProjects(): string[] {

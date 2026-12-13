@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { expect, it } from 'vitest'
 import { RepoConfig } from '../core/storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../core/utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 it.each(['[]', 'invalid synthetic binding metadata'])(
   'starts and reads an offline GitLab project without GitHub auth or eager credential parsing (%s)',

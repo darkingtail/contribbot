@@ -205,5 +205,18 @@ class AgentConfig(StrictModel):
     interval_minutes: int = Field(default=1440, ge=1)
     repos: list[RepositoryRef] = Field(default_factory=list)
     mode: Literal["report_only", "interactive"] = "report_only"
-    backend: Literal["codex", "rules"] = "codex"
+    # "provider" runs the analyst profile from ~/.contribbot/providers.yaml (provider layer P2).
+    backend: Literal["provider", "rules"] = "provider"
+    # Analyst profile id; None uses the analyst role's default in providers.yaml.
+    profile: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{0,62}$")
     max_investigation_rounds: int = Field(default=3, ge=0, le=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_removed_backend(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("backend") == "codex":
+            raise ValueError(
+                'backend "codex" was removed with the provider layer (P2). Set "backend": "provider" and choose '
+                'the analyst profile in ~/.contribbot/providers.yaml (or "profile" here). Nothing was converted.'
+            )
+        return data

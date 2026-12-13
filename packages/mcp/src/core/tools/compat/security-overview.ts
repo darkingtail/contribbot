@@ -1,6 +1,6 @@
 import { ghApi, parseRepo } from '../../clients/github.js'
 import { markdownTable } from '../../utils/format.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 interface DependabotAlert {
   number: number

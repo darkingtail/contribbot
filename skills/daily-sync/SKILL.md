@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository>
+  tool-groups: "project upstream delivery"
+  optional-tool-groups: "github"
 ---
 
 # Daily Sync — 每日上游同步
 
 通过 MCP 工具按项目模式自动分流的每日工作流。
+
+> 工具组：需要 `project`、`upstream`、`delivery`（默认开启）。可选 `github`（默认关闭）：下文用到该组工具的步骤，未开启时改用宿主自己的 GitHub 能力（例如 `gh`），`gh` 命令加 `-R {owner}/{repo}`（GitHub.com 的 path）。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 前置
 
@@ -20,9 +24,9 @@ metadata:
 
 ### 1. 检查项目模式
 
-先调用只读 `project_status`（repo 完整对象）读取 JSON 生命周期及管理主体。
+先调用只读 `project_lifecycle`（repo 完整对象，`action=status`）读取 JSON 生命周期及管理主体。
 若 `status` 为 `archived`，停止巡检/同步并说明需用户明确要求
-`project_restore`。不要自动恢复；缺失状态的配置不是 active。
+`project_lifecycle(action=restore)`。不要自动恢复；缺失状态的配置不是 active。
 状态无法确认时也停止；后续对同一主体调用 `repo_config` 获取 config。
 
 根据 `parent.status=confirmed` 和 `tracking.status=configured` 判断模式：
@@ -41,6 +45,10 @@ metadata:
 - `project_dashboard`（repo）— issues/PRs/commits 概况
 - `actions_status`（repo）— CI 状态
 - `security_overview`（repo）— 安全告警
+
+这三个工具属于 github 组（默认关闭）。未开启时用宿主自己的 GitHub 能力（例如 `gh`）完成同样的查询：
+`gh issue list`、`gh pr list`、`gh run list`，安全告警用 `gh api repos/{owner}/{repo}/dependabot/alerts`；
+没有权限或查不到时在摘要里写明「未检查」，不当作 0。
 
 输出摘要：Open issues / Open PRs / CI 状态 / 安全告警数。
 

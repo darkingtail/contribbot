@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { TodoStore } from '../core/storage/todo-store.js'
 import { ExecutionArtifacts } from '../core/execution/artifacts.js'
-import type { WorkflowPlanInput } from '../core/execution/contracts.js'
+import type { WorkflowPlanInput } from 'contribbot-core/execution/contracts'
 import { runLocalCommand } from '../core/execution/local.js'
 import { fixtureProjectDirectory, saveFixtureProjectConfig } from '../core/execution/__fixtures__/repository.js'
 
@@ -134,7 +134,7 @@ describe('managed workflow over actual MCP stdio', () => {
     } })
     expect(forged.isError).toBe(true)
     await local('settle-pause', { request_id: 'settle', expected_revision: state().revision, control_id: 'pause', actor: 'primary' })
-    const context = await client.callTool({ name: 'todo_resume', arguments: args() })
+    const context = await client.callTool({ name: 'todo_context', arguments: { ...args(), mode: 'resume' } })
     expect(context.structuredContent).toMatchObject({ todo: { status: 'paused' }, control: { settled: true, dispatch_allowed: false } })
     const list = await client.callTool({ name: 'todo_list', arguments: { repo: repoRef, status: 'paused' } })
     expect(JSON.stringify(list.content)).toContain('### Paused')
@@ -146,7 +146,7 @@ describe('managed workflow over actual MCP stdio', () => {
 
   it('returns versioned structured state and persists plan operations without text parsing', async () => {
     const listing = await client.listTools()
-    for (const name of ['todo_context', 'todo_plan', 'todo_operation', 'todo_check', 'todo_resume']) {
+    for (const name of ['todo_context', 'todo_plan', 'todo_operation']) {
       expect(listing.tools.find(tool => tool.name === name)?.inputSchema.required).toContain('repo')
     }
     const context = await client.callTool({ name: 'todo_context', arguments: args() })
@@ -154,7 +154,7 @@ describe('managed workflow over actual MCP stdio', () => {
     expect(context.structuredContent).toMatchObject({
       schema_version: 1, workflow_revision: 0, todo: { id: todoId }, execution: { id: executionId },
     })
-    const beforePlan = await client.callTool({ name: 'todo_resume', arguments: args() })
+    const beforePlan = await client.callTool({ name: 'todo_context', arguments: { ...args(), mode: 'resume' } })
     expect(beforePlan.structuredContent).toMatchObject({ workflow_revision: 0 })
     const beforePlanState = beforePlan.structuredContent as { workflow_revision: number }
     expect(store.get(0)!.executions[0]!.workflow).toBeUndefined()
@@ -174,7 +174,7 @@ describe('managed workflow over actual MCP stdio', () => {
     expect(proposed.isError, JSON.stringify(proposed)).not.toBe(true)
     expect(proposed.structuredContent).toMatchObject({ workflow: { revision: 1, plan_id: 'plan' } })
     expect(store.get(0)!.executions[0]!.workflow!.plans[0]!.content.goal).toBe('An inspectable user outcome')
-    const resumed = await client.callTool({ name: 'todo_resume', arguments: args() })
+    const resumed = await client.callTool({ name: 'todo_context', arguments: { ...args(), mode: 'resume' } })
     expect(resumed.structuredContent).toMatchObject({
       workflow_revision: 1, execution: { id: executionId, workflow: { revision: 1 } }, workspace_observation: 'not_observed',
     })
@@ -187,7 +187,7 @@ describe('managed workflow over actual MCP stdio', () => {
     const observed = await client.callTool({ name: 'todo_context', arguments: args() })
     expect(observed.structuredContent).toMatchObject({ document_projection: { status: 'outdated' } })
     expect(readFileSync(projection.path, 'utf8')).toBe(changed)
-    const repaired = await client.callTool({ name: 'todo_resume', arguments: args() })
+    const repaired = await client.callTool({ name: 'todo_context', arguments: { ...args(), mode: 'resume' } })
     expect(repaired.structuredContent).toMatchObject({ workflow_revision: 1, document_projection: { status: 'current' } })
     expect(readFileSync(projection.path, 'utf8')).toBe(original)
     expect(readFileSync(join(directory(), 'todos.yaml'), 'utf8')).toBe(yaml)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,20 +10,24 @@ import { stringify } from 'yaml'
 import { consultDecide, consultPrepare, consultRead, consultRequest, consultStatus, createConsultStore } from '../dist/index.js'
 
 const execute = promisify(execFile)
-const [runtime, executable] = process.argv.slice(2)
-if (!['claude', 'codex'].includes(runtime) || !executable) {
-  throw new Error('Usage: node scripts/consult-smoke.mjs <claude|codex> <absolute-native-executable>. Makes one real model call with synthetic data.')
-}
-if (!/^(?:[A-Za-z]:[\\/]|[\\/])/.test(executable)) {
-  throw new Error('The Provider executable must be an absolute native executable path.')
+const [profile] = process.argv.slice(2)
+if (!profile || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(profile)) {
+  throw new Error('Usage: node scripts/consult-smoke.mjs <profile>. Uses ~/.contribbot/providers.yaml and makes one real model call with synthetic data.')
 }
 
 const originalHome = homedir()
 const home = mkdtempSync(join(tmpdir(), 'contribbot-consult-smoke-'))
 const workspace = join(home, 'workspace')
 mkdirSync(workspace)
-process.env.CLAUDE_CONFIG_DIR ??= join(originalHome, '.claude')
-process.env.CODEX_HOME ??= join(originalHome, '.codex')
+// Isolated data root: a copy of the provider configuration and of this profile's own agent state
+// (its login, when the profile uses state_env). Writes during the smoke never reach the originals.
+const originalRoot = join(originalHome, '.contribbot')
+if (!existsSync(join(originalRoot, 'providers.yaml'))) throw new Error(`No ${join(originalRoot, 'providers.yaml')}; configure the profile first.`)
+mkdirSync(join(home, '.contribbot', 'agents'), { recursive: true })
+cpSync(join(originalRoot, 'providers.yaml'), join(home, '.contribbot', 'providers.yaml'))
+if (existsSync(join(originalRoot, 'agents', profile))) {
+  cpSync(join(originalRoot, 'agents', profile), join(home, '.contribbot', 'agents', profile), { recursive: true })
+}
 process.env.HOME = home
 process.env.USERPROFILE = home
 
@@ -47,9 +51,9 @@ async function runRunner(args) {
   return JSON.parse(result.stdout)
 }
 
-const inspected = await runRunner(['provider', 'inspect', '--runtime', runtime, '--executable', executable])
-assert.ok(inspected.binding)
-assert.equal(existsSync(join(home, '.contribbot')), false, 'Provider inspection must not create Consult records.')
+const inspected = await runRunner(['provider', 'inspect', '--profile', profile])
+if (!inspected.binding) throw new Error(`Provider inspection refused: ${JSON.stringify(inspected.error ?? inspected)}`)
+assert.equal(existsSync(join(home, '.contribbot', 'projects')), false, 'Provider inspection must not create Consult records.')
 mkdirSync(dataDirectory, { recursive: true })
 writeFileSync(join(dataDirectory, 'config.yaml'), stringify({
   schema_version: 3, repository: repo, lifecycle: { status: 'active' },
@@ -60,7 +64,7 @@ const input = {
   packet: { workspace, question },
 }
 const preview = await consultPrepare(input)
-console.log(JSON.stringify({ phase: 'preview', runtime, data: home, disclosure: preview.preview.binding.disclosure }))
+console.log(JSON.stringify({ phase: 'preview', profile, data: home, disclosure: preview.preview.binding.disclosure }))
 
 const requested = await consultRequest({ ...input, authorization, confirmed_preview: preview.preview.digest })
 console.log(JSON.stringify({ phase: 'requested', ...requested }))
@@ -115,7 +119,7 @@ else {
   assert.equal(store.get(requested.discussion_id).turns.length, 1)
   assert.equal(existsSync(join(store.directory, 'todos.yaml')), false)
   assert.ok(readFileSync(join(store.directory, 'consult', 'discussions.yaml'), 'utf8').includes('smoke-synthesis'))
-  console.log(JSON.stringify({ phase: 'passed', runtime, output_bytes: Buffer.byteLength(read.turns[0].text),
+  console.log(JSON.stringify({ phase: 'passed', profile, output_bytes: Buffer.byteLength(read.turns[0].text),
     replayed: true, todo_unchanged: true, data: home }))
 }
 // Keep this isolated fixture for inspection; do not erase records on failures or uncertainty.

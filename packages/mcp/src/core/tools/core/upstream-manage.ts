@@ -1,5 +1,5 @@
-import { UpstreamStore } from '../../storage/upstream-store.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { UPSTREAM_ITEM_STATUSES, TODO_DIFFICULTIES, validateEnum } from '../../enums.js'
 import type { UpstreamItemStatus, TodoDifficulty } from '../../enums.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
@@ -11,7 +11,7 @@ import {
   repositoryWebUrl,
   type RepositoryInput,
   type RepositoryRef,
-} from '../../utils/repository-ref.js'
+} from 'contribbot-core/repository/ref'
 
 function statusIcon(s: string): string {
   if (s === 'done') return '✅'

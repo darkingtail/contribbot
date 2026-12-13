@@ -4,6 +4,7 @@ description: "初始化当前 Git 仓库的 contribbot 上下文：核实完整�
 metadata:
   author: darkingtail
   version: "1.0.0"
+  tool-groups: "project"
 ---
 
 # Contribbot Init
@@ -13,6 +14,8 @@ metadata:
 始终是 `{platform, instance, path}` 完整对象；`owner/repo` 只是 GitHub.com
 仓库的路径线索，不是工具入参。
 
+> 工具组：需要 `project`（默认开启）。缺工具时用 `contribbot_tools` 查看当前开启的组。
+
 ## 规则
 
 - 如果用户给出简称、`owner/repo` 或 URL，先核实对应的平台、实例和规范路径。
@@ -20,7 +23,7 @@ metadata:
   候选，但调用 `project_init` 前仍需构造完整对象，由平台只读核实规范身份。
   私有或自托管实例的安装前缀不能仅凭 remote 猜测；无法确认时请用户补充线索。
 - 不执行巡检、Issue/PR 写入、Todo 创建或知识库写入。
-- 如果项目为 archived，保留归档状态并提示；不得因初始化自动调用 project_restore。
+- 如果项目为 archived，保留归档状态并提示；不得因初始化自动调用 `project_lifecycle(action=restore)`。
 - 初始化完成后，后续仓库范围工具显式传同一个完整主体身份，不改传 `parent`。
 - GitLab 首次初始化执行单次只读身份 GET；凭据只由可信启动环境按精确 HTTPS
   实例绑定提供，不在 MCP 参数或对话中索取、传递 token，不读取 glab 登录态。

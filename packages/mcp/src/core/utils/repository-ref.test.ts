@@ -8,7 +8,7 @@ import {
   repositoryDigest,
   repositoryIdentityKey,
   type RepositoryRef,
-} from './repository-ref.js'
+} from 'contribbot-core/repository/ref'
 
 const identityVectors = JSON.parse(readFileSync(
   new URL('./__fixtures__/repository-key-v1.json', import.meta.url), 'utf8',

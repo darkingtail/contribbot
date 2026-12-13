@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { repositoryDigest, type RepositoryRef } from '../utils/repository-ref.js'
-import { RecordFiles } from './record-files.js'
+import { repositoryDigest, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 
 describe('RecordFiles', () => {
   let dir: string

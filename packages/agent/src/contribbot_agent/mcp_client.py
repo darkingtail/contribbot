@@ -40,6 +40,15 @@ def _is_source_checkout(root: Path) -> bool:
     return isinstance(manifest, dict) and manifest.get("name") == "contribbot"
 
 
+# Patrol needs its own tool groups (tool layering design §4): the "patrol" profile replaces the
+# user's settings, so a narrowed default for the main Agent never hides tools patrol calls.
+PATROL_TOOL_GROUPS = "patrol"
+
+
+def server_env() -> dict[str, str]:
+    return {**os.environ, "CONTRIBBOT_QUIET": "1", "CONTRIBBOT_TOOL_GROUPS": PATROL_TOOL_GROUPS}
+
+
 def default_mcp_server(start: Path | None = None) -> McpServerConfig:
     """Start the MCP server from the contribbot checkout that contains this package.
 
@@ -82,7 +91,7 @@ class ContribbotMcpClient:
                     command=self.config.command,
                     args=self.config.args,
                     cwd=self.config.cwd,
-                    env={**os.environ, "CONTRIBBOT_QUIET": "1"},
+                    env=server_env(),
                 )
             )
         )

@@ -11,18 +11,19 @@ import { issueClose } from './issue-close.js'
 import { execFileSync } from 'node:child_process'
 import { captureCandidate } from '../../execution/candidate.js'
 import { runCheck } from '../../execution/checks.js'
-import { planDigest } from '../../execution/workflow.js'
-import type { WorkflowPlanInput, WorkflowRequest } from '../../execution/contracts.js'
+import { planDigest } from 'contribbot-core/execution/workflow'
+import type { WorkflowPlanInput, WorkflowRequest } from 'contribbot-core/execution/contracts'
 import type { LinkedClosure } from './issue-close.js'
 import { localMachine } from '../../execution/processes.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer } from '../../../mcp/server.js'
+import { selectionFor } from '../../../mcp/tool-groups.js'
 import { closeManaged, finalizeClosure, prepareClosure } from '../../execution/closure.js'
 import { runLocalCommand } from '../../execution/local.js'
 import { ExecutionArtifacts } from '../../execution/artifacts.js'
-import * as journals from '../../storage/issue-close-journal.js'
-import * as accounting from '../../storage/issue-close-accounting.js'
+import * as journals from 'contribbot-core/todo/issue-close-journal'
+import * as accounting from 'contribbot-core/todo/issue-close-accounting'
 import { verifyClosureReconciliation } from '../../execution/closure-reconciliation.js'
 import { stringify } from 'yaml'
 import { settleControl } from '../../execution/control.js'
@@ -62,7 +63,7 @@ describe('issueClose', () => {
   async function publicClose(args: Record<string, unknown>) {
     if (!client) {
       client = new Client({ name: 'isolated-close-test', version: '1' })
-      server = createServer()
+      server = createServer({ tools: selectionFor('full') })
       const [a, b] = InMemoryTransport.createLinkedPair()
       await Promise.all([client.connect(a), server.connect(b)])
     }

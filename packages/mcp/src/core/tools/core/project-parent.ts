@@ -6,7 +6,7 @@ import {
   repositoryDisplay,
   sameRepository,
   type RepositoryRef,
-} from '../../utils/repository-ref.js'
+} from 'contribbot-core/repository/ref'
 
 interface GitHubRelationship {
   full_name?: unknown

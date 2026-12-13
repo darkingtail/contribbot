@@ -1,5 +1,5 @@
 import { ghApi, parseRepo } from '../../clients/github.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 import { relativeTime } from '../../utils/format.js'
 
 interface RepoData {

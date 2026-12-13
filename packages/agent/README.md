@@ -21,7 +21,9 @@ uv run --project packages/agent contribbot patrol darkingtail/contribbot
 The first patrol implementation:
 
 1. reads repository state through `contribbot-mcp`;
-2. asks Codex for a structured assessment and action plan;
+2. asks the analyst profile (configured in `~/.contribbot/providers.yaml`) for a
+   structured assessment and action plan, through `contribbot-run provider exec`;
+   a reply that does not match the analysis JSON Schema fails the run;
 3. saves the report, source snapshot, analysis, and trace locally;
 4. optionally creates reviewable knowledge proposals after confirmation;
 5. never performs public GitHub writes.
@@ -32,6 +34,12 @@ observation and model-analysis stages:
 ```bash
 uv run --project packages/agent contribbot patrol owner/repo --resume RUN_ID
 ```
+
+Pick a profile other than the analyst default with `--profile <id>`. Python never
+starts an agent CLI itself; it only calls the TypeScript runner (set `CONTRIBBOT_RUN`
+to a JSON argv array to use an installed runner instead of this checkout's source).
+An `agent.json` that still says `"backend": "codex"` is rejected with a message;
+change it to `"provider"`.
 
 Use `--backend rules` for an offline collection smoke test. It gathers and
 records the same repository snapshot without model-backed judgment.
@@ -70,7 +78,8 @@ uv run --project packages/agent contribbot remediate C:/src/my-repo \
 ```
 
 It requires a clean repository root, creates a separate worktree and branch,
-lets Codex edit only that worktree, checks changed paths, runs validation, and
+lets the worker profile edit only that worktree (an OS sandbox refuses writes
+anywhere else), checks changed paths, runs validation, and
 writes `result.json`, `changes.patch`, and `VERIFICATION.txt` under
 `~/.contribbot/remediation/{run-id}/`. It intentionally does not commit, push,
 change remotes, or create a pull request.

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stringify } from 'yaml'
-import { projectDirectory, repositoryDigest, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, repositoryDigest, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { projectList, projectListResult } from './project-list.js'
 
 const originalHome = process.env.HOME

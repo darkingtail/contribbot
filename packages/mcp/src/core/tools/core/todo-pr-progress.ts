@@ -1,8 +1,8 @@
 import { getPull } from '../../clients/github.js'
-import { pullIdentity, todoPulls } from '../../storage/todo-pulls.js'
-import type { TodoPull } from '../../storage/todo-pulls.js'
+import { pullIdentity, todoPulls } from 'contribbot-core/todo/pulls'
+import type { TodoPull } from 'contribbot-core/todo/pulls'
 import type { TodoItem } from '../../storage/todo-store.js'
-import { repositoryDisplay, repositoryWebUrl, type RepositoryRef } from '../../utils/repository-ref.js'
+import { repositoryDisplay, repositoryWebUrl, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 interface PullObservation {
   progress: 'draft' | 'open' | 'closed' | 'merged' | 'unknown'

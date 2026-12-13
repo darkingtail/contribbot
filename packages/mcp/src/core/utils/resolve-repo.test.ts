@@ -6,7 +6,7 @@ import { RepoConfig } from '../storage/repo-config.js'
 import { TodoStore } from '../storage/todo-store.js'
 import { projectStatus } from '../tools/core/project-lifecycle.js'
 import { todoAdd, todoList } from '../tools/core/todos.js'
-import { projectDirectory, type RepositoryRef } from './repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 const repository: RepositoryRef = {
   platform: 'github',

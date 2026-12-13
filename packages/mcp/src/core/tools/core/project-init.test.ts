@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { projectInit } from './project-init.js'
 import { repoConfig } from './repo-config-tool.js'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 vi.mock('../../clients/github.js', () => ({
   ghApi: vi.fn().mockResolvedValue({ full_name: 'owner/repo', fork: false }),

@@ -1,6 +1,6 @@
 import { graphql, parseRepo } from '../../clients/github.js'
 import { relativeTime, truncate } from '../../utils/format.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 interface DiscussionsData {
   repository: {

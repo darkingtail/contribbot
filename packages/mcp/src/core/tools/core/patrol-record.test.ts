@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { type RepositoryRef, projectDirectory } from '../../utils/repository-ref.js'
+import { type RepositoryRef, projectDirectory } from 'contribbot-core/repository/ref'
 import { resolveRepo } from '../../utils/resolve-repo.js'
 import { patrolRecord } from './patrol-record.js'
 

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RepoConfigData } from './repo-config.js'
-import { projectDirectory } from '../utils/repository-ref.js'
+import { projectDirectory } from 'contribbot-core/repository/ref'
 
 const github = (path: string) => ({ platform: 'github' as const, instance: 'https://github.com', path })
 const base: RepoConfigData = {

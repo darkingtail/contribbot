@@ -1,7 +1,7 @@
 import {
   normalizeInstance, parseRepositoryInput,
   type RepositoryInput, type RepositoryRef,
-} from '../utils/repository-ref.js'
+} from 'contribbot-core/repository/ref'
 
 export const GITLAB_CREDENTIAL_BINDINGS_ENV = 'CONTRIBBOT_GITLAB_CREDENTIAL_BINDINGS'
 

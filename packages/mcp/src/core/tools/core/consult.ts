@@ -1,23 +1,14 @@
 import { z } from 'zod'
-import { projectDirectory, repositoryDisplay, repositoryRefSchema, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, repositoryDisplay, repositoryRefSchema, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { RepoConfig } from '../../storage/repo-config.js'
 import {
   authorizationSchema, bindingSchema, decisionSchema, digest, digestSchema, grantSpecSchema, idSchema,
-  occupiesLocal, packetInputSchema, purposeSchema, reconcileInputSchema, runtimeInputSchema, scopeSchema, textSchema,
-} from '../../consult/contracts.js'
+  occupiesLocal, packetInputSchema, purposeSchema, reconcileInputSchema, scopeSchema, textSchema,
+} from 'contribbot-core'
 import { createConsultStore } from '../../consult/composition.js'
-import { buildPacket, scopeAllows } from '../../consult/packet.js'
+import { buildPacket, scopeAllows } from 'contribbot-core'
 
 export const consultRepoSchema = repositoryRefSchema
-export const consultStartSchema = z.object({
-  repo: consultRepoSchema, request_id: idSchema, discussion_id: idSchema.optional(),
-  todo_id: idSchema.optional(), purpose: purposeSchema.default('design'),
-  mode: z.enum(['fresh', 'rehydrate']).default('rehydrate'),
-  advisor: runtimeInputSchema, packet: packetInputSchema,
-  scope: scopeSchema.default({ categories: ['question', 'context', 'history', 'tracked'], paths: ['.'] }),
-  authorization: authorizationSchema.default({ denied: false }),
-  confirmed_preview: digestSchema.optional(),
-}).strict()
 const consultPrepareFields = {
   repo: consultRepoSchema, request_id: idSchema, discussion_id: idSchema.optional(),
   todo_id: idSchema.optional(), purpose: purposeSchema.default('design'),
@@ -96,7 +87,7 @@ function buildConsultPreview(input: ConsultPrepareInput) {
   const discussionId = input.discussion_id ?? `discussion-${digest(input.request_id).slice(0, 32)}`
   const existing = store.read().discussions.find(item => item.id === discussionId)
   const todoId = input.todo_id ?? existing?.todo_id ?? null
-  const history = input.mode === 'rehydrate' && existing ? store.history(discussionId, input.binding.runtime) : []
+  const history = input.mode === 'rehydrate' && existing ? store.history(discussionId, input.binding.profile) : []
   const packet = buildPacket(input.packet, history)
   if (!scopeAllows(input.scope, packet)) throw new Error('Selected material expands context scope. Disclose and explicitly authorize its categories/paths.')
   const todo = store.todoSnapshot(todoId)
@@ -150,16 +141,6 @@ export async function consultRequest(raw: unknown) {
       args: ['consult', 'start', '--directory', store.directory, '--discussion', discussionId, '--turn', reserved.turn.id],
     },
     notes: 'Reserved only. MCP did not inspect, launch or retry a Provider; start this exact turn through the Runner.',
-  }
-}
-
-/** Legacy name retained only to explain the explicit prepare/request/run replacement. */
-export async function consultStart(raw: unknown) {
-  consultStartSchema.parse(raw)
-  return {
-    schema_version: 1, unsupported: true,
-    replacement: { prepare_tool: 'consult_prepare', request_tool: 'consult_request', runner: 'contribbot-run consult start' },
-    notes: 'consult_start no longer starts an Agent. Inspect the Provider with contribbot-run, call consult_prepare, confirm its digest, call consult_request, then start that exact turn with the Runner.',
   }
 }
 

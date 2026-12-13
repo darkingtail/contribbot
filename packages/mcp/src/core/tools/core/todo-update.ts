@@ -1,17 +1,9 @@
-import { createHash } from 'node:crypto'
-import { appendFileSync, readFileSync } from 'node:fs'
 import { TodoStore } from '../../storage/todo-store.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { appendTodoNoteUnlocked } from 'contribbot-core/todo/service'
 import { TODO_UPDATABLE_STATUSES, validateEnum } from '../../enums.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
-import { todayDate } from '../../utils/format.js'
-import { linkTodoPull } from '../../storage/todo-pulls.js'
-
-function noteMarker(ref: string, note: string): string {
-  const digest = createHash('sha256').update(`${ref}\0${note}`).digest('hex').slice(0, 16)
-  return `<!-- contribbot:todo-note ${digest} -->`
-}
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
+import { linkTodoPull } from 'contribbot-core/todo/pulls'
 
 export async function todoUpdate(
   item: string,
@@ -27,7 +19,6 @@ export async function todoUpdate(
     throw new Error('Implicit PR associations support GitHub.com repositories only; no Todo or remote data was changed.')
   }
   const store = new TodoStore(contribDir)
-  const records = new RecordFiles(contribDir)
 
   return store.transaction(() => {
     let resolved = store.resolveItem(item)
@@ -71,27 +62,10 @@ export async function todoUpdate(
       throw new Error(`Failed to update todo at index ${storeIndex}.`)
     }
 
-    // If note is provided, append to record file (auto-create if missing)
+    // Notes go to the record once, through the same core rule the local app API uses.
     if (fields.note && updated.ref) {
-      const recordPath = records.ensureTodoRecord(
-        updated.ref,
-        updated.title,
-        updated.type,
-        todayDate(),
-        updated.id,
-        { adoptUnowned: Boolean(updated.id) && !store.hasArchivedRef(updated.ref, updated.id) },
-      )
-      if (fields.note) {
-        const today = todayDate()
-        const marker = noteMarker(updated.ref, fields.note)
-        if (!readFileSync(recordPath, 'utf-8').includes(marker)) {
-          appendFileSync(recordPath, `\n\n> Note (${today}): ${fields.note}\n${marker}\n`, 'utf-8')
-          changes.push(`note appended`)
-        }
-        else {
-          changes.push('note already recorded')
-        }
-      }
+      const result = appendTodoNoteUnlocked(contribDir, store, updated, fields.note)
+      changes.push(result === 'appended' ? 'note appended' : 'note already recorded')
     }
 
     if (changes.length === 0) {

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { capabilitySchema, profileIdSchema, providerAdapterSchema } from '../provider/config.js'
 
 export const digest = (value: unknown): string =>
   createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex')
@@ -41,23 +42,32 @@ export type Packet = z.infer<typeof packetSchema>
 export type PacketInput = z.input<typeof packetInputSchema>
 export type Scope = z.infer<typeof scopeSchema>
 
-/** Durable Consult records live in Core; Provider behavior remains in Agent Runtime. */
-export const runtimeSchema = z.enum(['claude', 'codex'])
-export const runtimeInputSchema = z.object({
-  runtime: runtimeSchema,
-  executable: z.string().min(1).max(4096),
-  model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/).optional(),
-}).strict()
+/**
+ * Durable Consult records live in Core; Provider behavior remains in Agent Runtime.
+ * Binding v2 (provider layer design §8.1) names a configured profile, never an agent. v1 records are
+ * refused (D3): they cannot be mapped to a profile or a sandbox policy after the fact.
+ */
+export const BINDING_VERSION = '2' as const
 export const bindingSchema = z.object({
-  runtime: runtimeSchema, executable: z.string(), executable_digest: digestSchema,
-  runtime_version: z.string(), binding_version: z.literal('1'),
+  profile: profileIdSchema, adapter: providerAdapterSchema,
+  executable: z.string(), executable_digest: digestSchema,
+  agent_version: z.string(), binding_version: z.literal(BINDING_VERSION),
   model: z.string().nullable(),
-  protocol: z.literal('native-oneshot'), transport: z.literal('pipe'),
+  protocol: z.enum(['acp', 'native-oneshot']), transport: z.enum(['acp-stdio', 'pipe']),
   execution_location: z.literal('local'), model_location: z.literal('unknown'),
-  write_boundary: z.enum(['tool_free', 'sandbox_read_only']),
-  read_boundary: z.enum(['tools_disabled', 'not_confined']),
+  sandbox: z.object({
+    engine: z.literal('srt'), executable: z.string(), executable_digest: digestSchema, policy_digest: digestSchema,
+  }).strict(),
+  capabilities: z.array(capabilitySchema).min(1).max(8),
+  read_boundary: z.literal('credential_paths_denied'),
   disclosure: z.string(), disclosure_digest: digestSchema,
-}).strict()
+}).strict().superRefine((value, context) => {
+  if ((value.protocol === 'acp') !== (value.adapter === 'acp') || (value.protocol === 'acp') !== (value.transport === 'acp-stdio')) {
+    context.addIssue({ code: 'custom', message: 'ACP adapters use protocol acp over acp-stdio; native adapters use native-oneshot over pipe.' })
+  }
+  const names = value.capabilities.map(item => item.name)
+  if (new Set(names).size !== names.length) context.addIssue({ code: 'custom', message: 'Each capability appears once.' })
+})
 export const todoSnapshotSchema = z.object({
   id: idSchema, lifecycle_revision: z.number().int().nonnegative(),
   execution_id: z.string().nullable(), plan_id: z.string().nullable(),
@@ -67,9 +77,9 @@ export const grantSpecSchema = z.object({
   source: z.enum(['todo_grant', 'policy_acknowledged']),
   todo_id: idSchema.optional(),
   workspace: z.string(),
-  runtimes: z.array(z.object({
-    runtime: runtimeSchema, disclosure_digest: digestSchema,
-  }).strict()).min(1).max(2),
+  profiles: z.array(z.object({
+    profile: profileIdSchema, disclosure_digest: digestSchema,
+  }).strict()).min(1).max(8),
   purposes: z.array(purposeSchema).min(1).max(4),
   scope: scopeSchema,
   max_turns: z.number().int().positive().max(100),
@@ -198,7 +208,6 @@ export const databaseSchema = z.object({
 }).strict()
 
 export type Binding = z.infer<typeof bindingSchema>
-export type RuntimeInput = z.infer<typeof runtimeInputSchema>
 export type Decision = z.infer<typeof decisionSchema>
 export type GrantSpec = z.infer<typeof grantSpecSchema>
 export type Grant = z.infer<typeof grantSchema>

@@ -1,6 +1,6 @@
 import { parseRepo, getPullReviewComments } from '../../clients/github.js'
 import { truncate } from '../../utils/format.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 export async function prReviewComments(
   prNumber: number,

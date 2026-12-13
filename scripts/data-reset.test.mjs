@@ -173,7 +173,8 @@ test('temporary-directory aliases do not break preview assertions or fixture cle
     // This is a separate test runner, not a worker of the parent's node:test process.
     delete env.NODE_TEST_CONTEXT
     const result = spawnSync(process.execPath, [
-      '--test', '--test-name-pattern=default and --dry-run', fileURLToPath(import.meta.url),
+      // Name the reporter: Node 23+ defaults to `spec` even when stdout is a pipe.
+      '--test', '--test-reporter=tap', '--test-name-pattern=default and --dry-run', fileURLToPath(import.meta.url),
     ], {
       cwd: f.root, encoding: 'utf8', env,
     })

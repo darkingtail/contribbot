@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
-import { repositoryDigest, type RepositoryRef } from '../utils/repository-ref.js'
-import { UpstreamStore } from './upstream-store.js'
+import { repositoryDigest, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
 
 const first: RepositoryRef = { platform: 'gitlab', instance: 'https://first.example.com/gitlab', path: 'team/sub/ui' }
 const second: RepositoryRef = { ...first, instance: 'https://second.example.com:8443/gitlab' }

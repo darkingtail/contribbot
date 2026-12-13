@@ -8,11 +8,11 @@ import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate, verifyCandidateManifest } from './candidate.js'
 import type { Candidate } from './candidate.js'
-import { candidateReferenceSchema, checkCommandSchema, processHandleSchema } from './contracts.js'
-import type { CandidateReference, ProcessHandle, WorkflowRequest, WorkflowState } from './contracts.js'
+import { candidateReferenceSchema, checkCommandSchema, processHandleSchema } from 'contribbot-core/execution/contracts'
+import type { CandidateReference, ProcessHandle, WorkflowRequest, WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace, describeProcess, describeProcessAsync, observeProcess } from './processes.js'
 import { launchCheckSupervisor } from './supervisor.js'
-import { activeControl, assertDispatchAllowed, transitionWorkflow } from './workflow.js'
+import { activeControl, assertDispatchAllowed, transitionWorkflow } from 'contribbot-core/execution/workflow'
 import {
   assertDependencyInputs, captureRunnerEnvironment, checkEnvironmentSchema,
   environmentLimitations, observeDependencyInputs, verifyDependencyObservation,

@@ -49,7 +49,7 @@ export interface SessionTransport {
   run(plan: LaunchPlan, input: string, binding: RuntimeProtocolBinding, control: TurnControl): Promise<RuntimeOutcome>
 }
 
-function redactOutput(text: string, env: NodeJS.ProcessEnv): string {
+export function redactOutput(text: string, env: NodeJS.ProcessEnv): string {
   const secretValues = Object.entries(env).filter(([key, value]) => value && /(?:KEY|TOKEN|SECRET)/i.test(key))
     .map(([, value]) => value!).filter(value => value.length >= 8)
   return secretValues.reduce((value, secret) => value.split(secret).join('[REDACTED]'), text)

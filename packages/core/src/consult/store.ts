@@ -37,6 +37,17 @@ export interface ConsultStorePorts {
   processes: ProcessObserverPort
 }
 
+/** Binding v1 (D3): a turn naming an agent runtime, or a grant listing runtimes. */
+function hasLegacyBinding(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  const data = raw as { discussions?: unknown, grants?: unknown }
+  const turns = Array.isArray(data.discussions) ? data.discussions.flatMap(item =>
+    item && typeof item === 'object' && Array.isArray((item as { turns?: unknown }).turns) ? (item as { turns: unknown[] }).turns : []) : []
+  const grants = Array.isArray(data.grants) ? data.grants : []
+  return turns.some(turn => (turn as { binding?: { binding_version?: unknown } } | null)?.binding?.binding_version === '1')
+    || grants.some(grant => Boolean((grant as { spec?: { runtimes?: unknown } } | null)?.spec?.runtimes))
+}
+
 export class ConsultStore {
   readonly directory: string
   private readonly todos: TodoReadPort
@@ -63,7 +74,11 @@ export class ConsultStore {
 
   read(): Database {
     if (!existsSync(this.path())) return { version: 1, discussions: [], grants: [] }
-    return databaseSchema.parse(parse(readBounded(this.path()).toString('utf8')))
+    const raw: unknown = parse(readBounded(this.path()).toString('utf8'))
+    if (hasLegacyBinding(raw)) {
+      throw new Error(`Consult records in ${this.path()} use binding v1 (named agent runtimes), which is no longer supported. Back them up, then clear them (pnpm data:reset) before consulting with a provider profile.`)
+    }
+    return databaseSchema.parse(raw)
   }
   get(id: string): Discussion {
     const value = this.read().discussions.find(item => item.id === idSchema.parse(id))
@@ -217,7 +232,7 @@ export class ConsultStore {
         && item.turns.some(occupiesLocal))) {
         throw new Error('A consultation is still running or unresolved. Observe the original turn; do not replay it.')
       }
-      if (discussion?.turns.some(turn => turn.binding.runtime !== input.binding.runtime)
+      if (discussion?.turns.some(turn => turn.binding.profile !== input.binding.profile)
         && !input.authorization.additional_advisor) throw new Error('Adding another advisor requires an explicit user decision.')
       let grant: Grant | undefined
       if (!input.authorization.explicit_once) {
@@ -229,8 +244,8 @@ export class ConsultStore {
           throw new Error('Consult grant Todo generation changed; reopening does not revive a grant.')
         }
         if (grant.spec.workspace !== input.packet.workspace || !grant.spec.purposes.includes(input.purpose)
-          || !grant.spec.runtimes.some(runtime => runtime.runtime === input.binding.runtime
-            && runtime.disclosure_digest === input.binding.disclosure_digest)
+          || !grant.spec.profiles.some(item => item.profile === input.binding.profile
+            && item.disclosure_digest === input.binding.disclosure_digest)
           || !scopeAllows(grant.spec.scope, input.packet)) throw new Error('Consult grant scope or disclosure mismatch.')
       }
       if (!discussion) {
@@ -281,7 +296,7 @@ export class ConsultStore {
       if (grant.todo_generation !== (snapshot?.lifecycle_revision ?? null)
         || grant.spec.workspace !== discussion.workspace
         || !grant.spec.purposes.includes(discussion.purpose)
-        || !grant.spec.runtimes.some(item => item.runtime === turn.binding.runtime
+        || !grant.spec.profiles.some(item => item.profile === turn.binding.profile
           && item.disclosure_digest === turn.binding.disclosure_digest)
         || !scopeAllows(grant.spec.scope, { manifest: turn.manifest })) throw new Error('Grant scope changed before dispatch.')
     }
@@ -551,7 +566,7 @@ export class ConsultStore {
     })
   }
 
-  history(discussionId: string, runtime: Turn['binding']['runtime']): HistoryItem[] {
+  history(discussionId: string, profile: Turn['binding']['profile']): HistoryItem[] {
     const discussion = this.get(discussionId)
     const current = this.todoSnapshot(discussion.todo_id, false)
     const items: HistoryItem[] = discussion.decisions.filter(item => ['adopt', 'reject', 'defer'].includes(item.outcome))
@@ -560,7 +575,7 @@ export class ConsultStore {
         text: JSON.stringify(item), priority: 0,
       }))
     // Advisors do not automatically receive another advisor's raw response or synthesis.
-    for (const turn of discussion.turns.filter(item => item.binding.runtime === runtime && !item.late
+    for (const turn of discussion.turns.filter(item => item.binding.profile === profile && !item.late
       && item.outcome === 'returned' && item.lifecycle === 'settled' && !item.raw_purged
       && digest(item.todo) === digest(current)).slice(-2).reverse()) {
       const result = this.readResult(turn)

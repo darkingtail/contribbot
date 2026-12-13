@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { buildPacket, scopeAllows } from './packet.js'
-import { digest } from './contracts.js'
+import { buildPacket, scopeAllows } from 'contribbot-core'
+import { digest } from 'contribbot-core'
 
 let workspace: string
 const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=', '-c', 'commit.gpgSign=false', ...args],

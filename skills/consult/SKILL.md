@@ -1,16 +1,19 @@
 ---
 name: contribbot:consult
-description: "请 Claude 或 Codex 对设计、调查或代码提出只读第二意见，并记录主助手综合和用户决定。触发词：顾问、咨询、第二意见、让 Claude 讨论、consult。不是 Agent Team、独立验收或 GitHub Discussion。"
+description: "请已配置的外部 Agent（Provider profile）对设计、调查或代码提出只读第二意见，并记录主助手综合和用户决定。触发词：顾问、咨询、第二意见、让 Claude 讨论、consult。不是 Agent Team、独立验收或 GitHub Discussion。"
 metadata:
   author: darkingtail
   version: "1.0.0"
   argument-hint: <repository> [question]
+  tool-groups: "execution consult"
 ---
 
 # Consult
 
 主助手负责上下文、综合与实施，Advisor 只给建议，关键产品决定由用户作出。
 可以独立咨询；关联已有 Todo 使用稳定 ID，不为咨询自动建立或激活 Todo。
+
+> 工具组：需要 `execution`、`consult`。`consult` 默认关闭：先调用 `contribbot_tools` 确认；未开启时告诉用户在 `~/.contribbot/settings.yaml` 的 `tools.enable` 加上 `consult`（或设 `CONTRIBBOT_TOOL_GROUPS=main,+consult`）并重连 MCP，不要绕过。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 执行入口
 
@@ -30,12 +33,14 @@ metadata:
 `repo={platform, instance, path}`；简称和 URL 仅供宿主确认项目身份。
 Runner 的 `--directory` 从已初始化主体项目的返回结果取得，不从
 `owner/repo` 拼接目录；已确认的会话项目也不构成 MCP 隐式绑定。
-本版仅支持本机 Claude/Codex 原生可执行文件的绝对路径；不执行仓库同名程序、
-shell wrapper 或任意第三方适配器。找不到运行时先说明，不静默换顾问。
+顾问来自 `~/.contribbot/providers.yaml` 里的 profile（ACP 或 P1 期间保留的原生适配器），
+每次都在 srt 系统沙箱里运行。不执行仓库同名程序、shell wrapper 或未配置的适配器。
+没有配置、profile 不存在或不满足 advisor 要求时先说明缺什么，不静默换顾问。
 
-先用 Runner 的 `contribbot-run provider inspect --runtime <claude|codex> --executable <绝对路径>`
-检查 Provider，保存返回的完整 binding/disclosure；这一步可能运行本地 `--version`/`--help`，
-但不调用模型。然后调用 `consult_prepare` 生成材料和 preview。每个新问题使用唯一
+先用 Runner 的 `contribbot-run provider inspect [--profile <id>]` 检查 Provider（不传时用
+`roles.advisor`），保存返回的完整 binding/disclosure。这一步会在沙箱里做三次写入探测，并启动
+Agent 取版本（ACP 只做 initialize），但不建会话、不调用模型。探测不通过时返回 `role_unsatisfied`
+并列出缺少的能力，不降级运行。然后调用 `consult_prepare` 生成材料和 preview。每个新问题使用唯一
 `request_id`；继续讨论传原 `discussion_id`。`rehydrate` 带入可追溯的决定及同一顾问近期
 有效回复，`fresh` 不带历史；不承诺等价于运行时 resume 或完整长会话。
 
@@ -47,7 +52,7 @@ Packet 包含当前问题、必要上下文和明确选择的文件。`tracked` 
 向用户简短展示顾问、材料类别/数量/路径、未提交或忽略内容标记，以及 preview 中的
 disclosure。只读不等于保密隔离：CLI 可读取该账号可读的其他文件，可能向远程服务
 发送内容，并写自己的日志或认证元数据。筛查不能保证发现所有秘密。
-Claude 禁用模型工具；Codex 使用禁止升级的只读沙箱，写保护探针不通过则不调用模型。
+顾问在系统沙箱里只读运行（只有它自己的状态目录可写），网络只放行 profile 声明的域名，凭据目录不可读；每次运行前重新探测，不通过则不调用模型。Agent 发来的权限、写文件和终端请求一律拒绝。
 
 | 授权 | 做法 | 备注 |
 | --- | --- | --- |
@@ -66,7 +71,6 @@ paused 冻结新调用；终态、撤销、规则变化、重开后的旧额度�
 不启动 Provider。随后只对这个 Turn 执行
 `contribbot-run consult start --directory <目录> --discussion <id> --turn <id>`；
 Runner 不扫描队列、不接受任意 shell 指令，也不把启动返回当成已有答案。
-旧 `consult_start` 仅返回替代流程提示，不读取或启动原请求。
 
 ## 观察、综合、决定
 

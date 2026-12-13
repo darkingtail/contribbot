@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository> [todo item]
+  tool-groups: "project todo execution delivery"
+  optional-tool-groups: "github knowledge"
 ---
 
 # Start Task — 开始任务
 
 通过 MCP 工具进入项目上下文，选择并激活一个 todo，了解完整背景后开始工作。
+
+> 工具组：需要 `project`、`todo`、`execution`、`delivery`（默认开启）。可选 `github`（默认关闭）：下文用到该组工具的步骤，未开启时改用宿主自己的 GitHub 能力（例如 `gh`），`gh` 命令加 `-R {owner}/{repo}`（GitHub.com 的 path）。可选 `knowledge`（默认关闭）：未开启时跳过相关步骤并说明。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 前置
 
@@ -23,7 +27,7 @@ metadata:
 
 并行调用：
 - `repo_config` — 获取项目模式（repo）
-- `project_dashboard` — 项目全貌（repo）
+- `project_dashboard` — 项目全貌（repo）。github 组，默认关闭；未开启时用 `gh issue list`、`gh pr list` 了解概况
 - `todo_list` — 当前 todos（repo）
 
 如果是 fork 模式，提醒用户是否需要先同步 fork：
@@ -56,21 +60,31 @@ metadata:
 - 评估难度
 - 记录分支名（不自动创建远程分支）
 
-若该 Todo 已有 managed workflow，使用 `todo_context` / `todo_resume` 恢复精确方案、
-execution 和操作状态，转入 [版本化执行流程](../todo/references/execution.md)；
-本节后面的 legacy 大纲确认与 progress 步骤不再执行，不重新生成方案覆盖原确认。
-新任务要使用版本化执行时，先确认当前连接具有 `todo_plan`，读取宿主提供的
-本地 `contribbot:todo` Skill，按其“执行入口发现”核对执行助手；开发态使用该
-Skill 自带源码入口，不只查 PATH 或 uv。再按同一参考提出并确认方案，
-不继续下面的 legacy 计划步骤。
+activate 之后先调用 `todo_context` 读取 `next_suggestion`：它给出建议动作、原因、
+来源记录（Todo/execution、计划、操作、检查）和需要用户决定的事项。它只是从存储记录
+派生的建议，不是授权；`workspace_observation=not_observed` 表示没有看过当前文件。
+`recorded_next` 是历史文本，与建议分开展示，不当作命令。
+
+按场景分流：
+
+| 场景 | 做什么 | 备注 |
+| --- | --- | --- |
+| 已有 managed workflow | 用 `todo_context`（需要修复派生文档时 `mode=resume`）恢复精确方案、execution 和操作状态，转入 [版本化执行流程](../todo/references/execution.md) | 不重新生成方案覆盖原确认 |
+| 新的被跟踪开发任务（默认） | 用 `todo_plan` 提出目标、范围、验收、交付，记录用户真实确认，再绑定工作区实施 | 计划确认不是结果验收 |
+| 只要求设计 | 只交付设计 | Todo 存在不授权写业务代码 |
+| 已有非受管执行，要继续开发 | 展示实际记录与限制，确认本次范围后进入受管计划 | 不事后补造先前过程，不批量迁移旧数据 |
+| `todo_plan` 或本地执行入口不可用 | 说明缺失点与修复步骤 | 不静默改走 legacy 后声称全过程受管 |
+
+进入受管计划前，读取宿主提供的本地 `contribbot:todo` Skill，按其“执行入口发现”
+核对执行助手；开发态使用该 Skill 自带源码入口，不只查 PATH 或 uv。
 验收按任务的实际结果选择命令检查、内容审阅或用户判断；不默认给每项任务
 添加“用户再看一遍测试结果”的人工项。确有体验或报告解读要求时保留人工验收，
 高风险独立审阅不因此省略；方案确认不等于结果验收或任务完成决定。
 `todo_update(note=...)`
 只写记录，不替代结构化计划确认或验收。
 
-以下大纲、note 和 progress 流程仅用于未选择版本化执行的 legacy 任务，
-不自动迁移历史记录。activate 完成后，基于 issue 内容（body + 评论 + 标签）
+以下大纲、note 和 progress 流程仅用于用户明确选择不受管的任务，或沿用已有
+legacy 记录的任务，不自动迁移历史记录。activate 完成后，基于 issue 内容（body + 评论 + 标签）
 生成实现方案**大纲**，展示给用户：
 
 ```
@@ -114,7 +128,8 @@ Skill 自带源码入口，不只查 PATH 或 uv。再按同一参考提出并�
 调用 `todo_detail`，参数：`repo`、`item`。
 
 返回实现记录 + PR review 状态（如有关联 PR）。
-同时返回当前执行的 Phase、Next、阻塞项、Evidence 和历史执行。
+同时返回当前执行的 Phase、Next、阻塞项、Evidence 和历史执行。这里的 Next 是历史记录；
+派生的下一步建议以 `todo_context` 的 `next_suggestion` 为准。
 
 ### 6. 总结
 
@@ -139,7 +154,9 @@ Skill 自带源码入口，不只查 PATH 或 uv。再按同一参考提出并�
 - 实现记录: {工具返回的 v3 项目目录中的实际文件路径}
 ```
 
-### 7. 沉淀可复用知识（可选）
+### 7. 沉淀可复用知识（可选，需要 knowledge 组）
+
+knowledge 组默认关闭。未开启时跳过本步：告诉用户发现了哪些值得沉淀的内容，以及开启方法（`contribbot_tools` 会列出），不写入。
 
 如果在调查/激活过程中发现了**可复用的项目知识**（架构约定、CI 行为、调试技巧、维护者偏好等），
 不要直接 `knowledge_write` 静默写入，而是提案待审：

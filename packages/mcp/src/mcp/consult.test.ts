@@ -7,7 +7,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { expect, it } from 'vitest'
 import { createConsultStore } from '../core/consult/composition.js'
 import { TodoStore } from '../core/storage/todo-store.js'
-import { digest } from '../core/consult/contracts.js'
+import { digest } from 'contribbot-core'
 import { fixtureProjectDirectory, saveFixtureProjectConfig } from '../core/execution/__fixtures__/repository.js'
 
 it('exposes consult tools over real stdio without turning advisory records into task evidence', async () => {
@@ -26,10 +26,12 @@ it('exposes consult tools over real stdio without turning advisory records into 
     packet: { workspace: home, head: null, manifest: [], body: 'synthetic packet',
       digest: digest('synthetic packet'), omitted: [] },
     binding: {
-      runtime: 'claude', executable: process.execPath, executable_digest: digest('fixture'),
-      runtime_version: 'fixture', binding_version: '1', model: null,
-      protocol: 'native-oneshot', transport: 'pipe', execution_location: 'local', model_location: 'unknown',
-      write_boundary: 'tool_free', read_boundary: 'tools_disabled',
+      profile: 'fixture-agent', adapter: 'acp', executable: process.execPath, executable_digest: digest('fixture'),
+      agent_version: 'fixture', binding_version: '2' as const, model: null,
+      protocol: 'acp' as const, transport: 'acp-stdio' as const, execution_location: 'local', model_location: 'unknown',
+      sandbox: { engine: 'srt' as const, executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary' as const, value: 'os_sandbox_readonly', evidence: 'probed' as const, digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied' as const,
       disclosure: 'fixture', disclosure_digest: digest('fixture'),
     }, authorization: { explicit_once: decision },
   })
@@ -47,6 +49,8 @@ it('exposes consult tools over real stdio without turning advisory records into 
       ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
       HOME: home, USERPROFILE: home, GH_CONFIG_DIR: join(home, 'gh'),
       GH_TOKEN: 'isolated-fixture-no-network', GITHUB_TOKEN: 'isolated-fixture-no-network',
+      // Consult is off in the default tool profile (tool layering D4); this fixture turns it on.
+      CONTRIBBOT_TOOL_GROUPS: 'main,+consult',
     }, stderr: 'pipe',
   })
   try {
@@ -55,7 +59,7 @@ it('exposes consult tools over real stdio without turning advisory records into 
     expect(client.getInstructions()).toContain('严格只读查询')
     expect(client.getInstructions()).not.toContain('consult_start 无 confirmed_preview')
     const listing = await client.listTools()
-    for (const name of ['consult_start', 'consult_prepare', 'consult_request', 'consult_status', 'consult_read', 'consult_control', 'consult_decide', 'consult_purge_raw']) {
+    for (const name of ['consult_prepare', 'consult_request', 'consult_status', 'consult_read', 'consult_control', 'consult_decide', 'consult_purge_raw']) {
       expect(listing.tools.find(tool => tool.name === name)?.inputSchema.required).toContain('repo')
     }
     const context = await client.callTool({ name: 'todo_context', arguments: { repo: repoRef, todo_id: todo.id } })

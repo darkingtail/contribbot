@@ -168,9 +168,9 @@ class PatrolRunner:
         )
 
     async def _require_active(self, repo: RepositoryRef) -> None:
-        state = json.loads(await self.mcp.call_tool("project_status", {"repo": repo.to_mcp()}))
+        state = json.loads(await self.mcp.call_tool("project_lifecycle", {"repo": repo.to_mcp(), "action": "status"}))
         if state.get("status") == "archived":
-            raise ArchivedProjectError(f"Project {repo.display()} is archived. Use project_restore first.")
+            raise ArchivedProjectError(f"Project {repo.display()} is archived. Use project_lifecycle(action=restore) first.")
         if state.get("status") != "active":
             raise ValueError("Unable to verify project lifecycle. Update/reconnect contribbot MCP before patrol.")
 

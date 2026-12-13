@@ -1,24 +1,24 @@
 import { createHash } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
 import { closeIssue, createComment, getIssue, getIssueComments } from '../../clients/github.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import type { ArchivedTodoItem, TodoItem } from '../../storage/todo-store.js'
 import { currentTodoExecution, isTerminalTodo, TodoStore } from '../../storage/todo-store.js'
 import { withClaimLock } from '../core/todo-claim.js'
-import type { RepositoryInput, RepositoryRef } from '../../utils/repository-ref.js'
+import type { RepositoryInput, RepositoryRef } from 'contribbot-core/repository/ref'
 import { todayDate } from '../../utils/format.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
 import { ExecutionArtifacts } from '../../execution/artifacts.js'
 import { closeManagedWithReadback, completionSchema, finalizeClosureWithReadback, prepareClosureWithReadback, recordClosureRemoteReceipt } from '../../execution/closure.js'
 import type { ClosureRequest } from '../../execution/closure.js'
-import { issueCloseLockKey, issueCloseReceiptPath, parseIssueCloseReceipt, readIssueCloseReceipt, writeIssueCloseReceipt } from '../../storage/issue-close-journal.js'
-import type { IssueCloseIdentity, IssueCloseReceipt } from '../../storage/issue-close-journal.js'
-import { activeControl, assertControlAllows } from '../../execution/workflow.js'
+import { issueCloseLockKey, issueCloseReceiptPath, parseIssueCloseReceipt, readIssueCloseReceipt, writeIssueCloseReceipt } from 'contribbot-core/todo/issue-close-journal'
+import type { IssueCloseIdentity, IssueCloseReceipt } from 'contribbot-core/todo/issue-close-journal'
+import { activeControl, assertControlAllows } from 'contribbot-core/execution/workflow'
 import {
   assertPlainIssueCloseRequest, findIssueCloseAccounting, interruptedIssueCloseMessage,
   publishIssueCloseAccounting, readIssueCloseJournalSnapshot, removeAccountedIssueClose,
-} from '../../storage/issue-close-accounting.js'
-import type { IssueCloseReadResult } from '../../storage/issue-close-accounting.js'
+} from 'contribbot-core/todo/issue-close-accounting'
+import type { IssueCloseReadResult } from 'contribbot-core/todo/issue-close-accounting'
 
 class PlainIssueCloseInterrupted extends Error {}
 

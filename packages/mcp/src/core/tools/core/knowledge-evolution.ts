@@ -1,10 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { applyKnowledgeProposal, proposalSourceLabel, rejectKnowledgeProposal, rollbackKnowledgeProposal } from 'contribbot-core/knowledge/review'
 import { validatePathSegment } from '../../utils/config.js'
-import { assertNoSymlinks, safeWriteFileSync } from '../../utils/fs.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
-import { markdownTable, todayDate, truncate } from '../../utils/format.js'
+import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { markdownTable, truncate } from '../../utils/format.js'
 import {
   KNOWLEDGE_PROPOSAL_ACTIONS,
   KNOWLEDGE_PROPOSAL_STATUSES,
@@ -14,41 +12,15 @@ import {
   type KnowledgeProposalStatus,
   type KnowledgeSourceType,
 } from '../../enums.js'
-import { KnowledgeProposalStore, type KnowledgeProposal } from '../../storage/knowledge-proposal-store.js'
+import { KnowledgeProposalStore, type KnowledgeProposal } from 'contribbot-core/knowledge/proposals'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { assertKnowledgeProject, getKnowledgePath, knowledgeExists } from './knowledge.js'
-
-const PROVENANCE_MARKER = '<!-- contribbot:provenance -->'
+import { assertKnowledgeProject } from './knowledge.js'
 
 function storeFor(repository: RepositoryRef): KnowledgeProposalStore {
   return new KnowledgeProposalStore(projectDirectory(repository))
 }
 
-function sourceLabel(p: KnowledgeProposal): string {
-  if (!p.source_ref) return p.source_type
-  return `${p.source_type}#${p.source_ref.replace(/^#/, '')}`
-}
-
-/**
- * Append (or refresh) the provenance footer on canonical knowledge content.
- * Any existing footer (from a prior apply) is stripped first so repeated
- * revises don't stack footers.
- */
-function applyProvenanceFooter(content: string, proposal: KnowledgeProposal, appliedAt: string): string {
-  const markerIdx = content.indexOf(PROVENANCE_MARKER)
-  const body = (markerIdx >= 0 ? content.slice(0, markerIdx) : content).replace(/\s+$/, '')
-  const footer = `${PROVENANCE_MARKER}\n---\n_via ${proposal.id} · ${sourceLabel(proposal)} · ${appliedAt}_\n`
-  return `${body}\n\n${footer}`
-}
-
-function writeKnowledge(path: string, content: string): void {
-  const dir = dirname(path)
-  assertNoSymlinks(path)
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  assertNoSymlinks(path)
-  assertNoSymlinks(`${path}.tmp`)
-  safeWriteFileSync(path, content)
-}
+const sourceLabel = proposalSourceLabel
 
 export async function knowledgeProposeUpdate(args: {
   repo?: RepositoryInput
@@ -154,51 +126,11 @@ export async function knowledgeProposals(repo?: RepositoryInput, status?: string
   ].join('\n')
 }
 
+/** Apply rules and the single lock around them live in contribbot-core (package boundary F5). */
 export async function knowledgeApplyUpdate(repo: RepositoryInput | undefined, proposalId: string): Promise<string> {
   const { repository } = await resolveRepo(repo)
   assertKnowledgeProject(repository)
-  const store = storeFor(repository)
-  const proposal = store.get(proposalId)
-  if (!proposal) throw new Error(`Proposal "${proposalId}" not found. Use \`knowledge_proposals\` to list them.`)
-  if (proposal.status !== 'pending') {
-    throw new Error(`Proposal "${proposalId}" is already ${proposal.status}, cannot apply.`)
-  }
-
-  const path = getKnowledgePath(repository, proposal.target)
-  const exists = knowledgeExists(repository, proposal.target)
-  const previousContent = exists ? readFileSync(path, 'utf-8') : null
-  const appliedAt = todayDate()
-
-  let finalContent: string
-  switch (proposal.action) {
-    case 'create':
-      if (exists) {
-        throw new Error(`Knowledge "${proposal.target}" already exists. Use action "revise" or "append" instead of "create".`)
-      }
-      finalContent = applyProvenanceFooter(proposal.proposed_content, proposal, appliedAt)
-      break
-    case 'append': {
-      if (!exists) {
-        throw new Error(`Knowledge "${proposal.target}" does not exist. Use action "create" first.`)
-      }
-      const existing = readFileSync(path, 'utf-8')
-      const markerIdx = existing.indexOf(PROVENANCE_MARKER)
-      const base = (markerIdx >= 0 ? existing.slice(0, markerIdx) : existing).replace(/\s+$/, '')
-      finalContent = applyProvenanceFooter(`${base}\n\n${proposal.proposed_content}`, proposal, appliedAt)
-      break
-    }
-    case 'revise':
-      if (!exists) {
-        throw new Error(`Knowledge "${proposal.target}" does not exist. Use action "create" first.`)
-      }
-      finalContent = applyProvenanceFooter(proposal.proposed_content, proposal, appliedAt)
-      break
-    default:
-      throw new Error(`Unknown action: ${proposal.action}`)
-  }
-
-  writeKnowledge(path, finalContent)
-  store.markApplied(proposalId, { existed: exists, content: previousContent })
+  const { proposal, path, applied_at: appliedAt } = applyKnowledgeProposal(projectDirectory(repository), proposalId)
 
   return [
     `## Knowledge proposal applied — \`${proposal.id}\``,
@@ -218,28 +150,12 @@ export async function knowledgeApplyUpdate(repo: RepositoryInput | undefined, pr
 export async function knowledgeRollbackUpdate(repo: RepositoryInput | undefined, proposalId: string): Promise<string> {
   const { repository } = await resolveRepo(repo)
   assertKnowledgeProject(repository)
-  const store = storeFor(repository)
-  const proposal = store.get(proposalId)
-  if (!proposal) throw new Error(`Proposal "${proposalId}" not found. Use \`knowledge_proposals\` to list them.`)
-  if (proposal.status !== 'applied') {
-    throw new Error(`Proposal "${proposalId}" is ${proposal.status}, only applied proposals can be rolled back.`)
-  }
-  const path = getKnowledgePath(repository, proposal.target)
-  assertNoSymlinks(path)
-  if (proposal.previous_existed) {
-    if (proposal.previous_content === null || proposal.previous_content === undefined) {
-      throw new Error(`Proposal "${proposalId}" has no rollback snapshot.`)
-    }
-    writeKnowledge(path, proposal.previous_content)
-  } else if (existsSync(path)) {
-    rmSync(path)
-  }
-  store.markRolledBack(proposalId)
+  const { proposal, restored } = rollbackKnowledgeProposal(projectDirectory(repository), proposalId)
   return [
     `## Knowledge proposal rolled back — \`${proposal.id}\``, '',
     '| Field | Value |', '| --- | --- |',
     `| Target | \`${proposal.target}\` |`,
-    `| Restored | ${proposal.previous_existed ? 'previous canonical content' : 'knowledge entry removed'} |`,
+    `| Restored | ${restored ? 'previous canonical content' : 'knowledge entry removed'} |`,
     `| Status | rolled_back |`, '',
     'The apply operation was reversed using its stored pre-apply snapshot.',
   ].join('\n')
@@ -248,14 +164,7 @@ export async function knowledgeRollbackUpdate(repo: RepositoryInput | undefined,
 export async function knowledgeRejectUpdate(repo: RepositoryInput | undefined, proposalId: string, reason?: string): Promise<string> {
   const { repository } = await resolveRepo(repo)
   assertKnowledgeProject(repository)
-  const store = storeFor(repository)
-  const proposal = store.get(proposalId)
-  if (!proposal) throw new Error(`Proposal "${proposalId}" not found. Use \`knowledge_proposals\` to list them.`)
-  if (proposal.status !== 'pending') {
-    throw new Error(`Proposal "${proposalId}" is already ${proposal.status}, cannot reject.`)
-  }
-
-  store.markRejected(proposalId, reason)
+  const proposal = rejectKnowledgeProposal(projectDirectory(repository), proposalId, reason)
 
   return [
     `## Knowledge proposal rejected — \`${proposal.id}\``,

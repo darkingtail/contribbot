@@ -2,23 +2,25 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { digest } from '../../consult/contracts.js'
+import { digest } from 'contribbot-core'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import {
   consultControl, consultDecide, consultPrepare, consultPurgeRaw, consultRead,
-  consultRequest, consultStart, consultStatus,
+  consultRequest, consultStatus,
 } from './consult.js'
 
 const repository: RepositoryRef = {
   platform: 'gitlab', instance: 'https://code.example.invalid/gitlab', path: 'team/consult',
 }
 const binding = {
-  runtime: 'claude' as const, executable: process.execPath, executable_digest: digest('fixture'),
-  runtime_version: 'fixture', binding_version: '1' as const, model: null,
-  protocol: 'native-oneshot' as const, transport: 'pipe' as const,
+  profile: 'fixture-agent', adapter: 'acp', executable: process.execPath, executable_digest: digest('fixture'),
+  agent_version: 'fixture', binding_version: '2' as const, model: null,
+  protocol: 'acp' as const, transport: 'acp-stdio' as const,
   execution_location: 'local' as const, model_location: 'unknown' as const,
-  write_boundary: 'tool_free' as const, read_boundary: 'tools_disabled' as const,
+  sandbox: { engine: 'srt' as const, executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary' as const, value: 'os_sandbox_readonly', evidence: 'probed' as const, digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied' as const,
   disclosure: 'Synthetic test; no Provider is invoked.', disclosure_digest: digest('Synthetic test; no Provider is invoked.'),
 }
 let home: string
@@ -146,11 +148,3 @@ it('rejects an ancestor project-directory link without writing through it', asyn
   expect(readdirSync(outside)).toEqual([])
 })
 
-it('keeps the retired consult_start explanation read-only without initializing a project', async () => {
-  const result = await consultStart({
-    repo: repository, request_id: 'legacy-explanation', advisor: { runtime: 'claude', executable: process.execPath },
-    packet: { workspace: home, question: 'Show the replacement entry point.' },
-  })
-  expect(result.unsupported).toBe(true)
-  expect(existsSync(join(home, '.contribbot'))).toBe(false)
-})

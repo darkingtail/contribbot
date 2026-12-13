@@ -32,10 +32,12 @@ async function reserve(store: ConsultStore) {
       digest: digest('Fixture question'), omitted: [],
     },
     binding: {
-      runtime: 'claude', executable: process.execPath, executable_digest: await executableDigest(process.execPath),
-      runtime_version: 'fixture', binding_version: '1', model: null,
-      protocol: 'native-oneshot', transport: 'pipe', execution_location: 'local', model_location: 'unknown',
-      write_boundary: 'tool_free', read_boundary: 'tools_disabled',
+      profile: 'fixture', adapter: 'acp', executable: process.execPath, executable_digest: await executableDigest(process.execPath),
+      agent_version: 'fixture', binding_version: '2', model: null,
+      protocol: 'acp', transport: 'acp-stdio', execution_location: 'local', model_location: 'unknown',
+      sandbox: { engine: 'srt', executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary', value: 'os_sandbox_readonly', evidence: 'probed', digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied',
       disclosure: 'Test-only runtime.', disclosure_digest: digest('Test-only runtime.'),
     },
     authorization: { explicit_once: decision },
@@ -46,8 +48,7 @@ it('runs one exact turn through injected test runtime dependencies and replays w
   const store = createConsultStore(directory)
   const reserved = await reserve(store)
   const protocol = {
-    runtime: 'claude' as const,
-    protocol: 'native-oneshot' as const,
+    protocol: 'fixture' as const,
     argv: () => [],
     terminal: (stdout: string) => stdout.includes('fixture.result'),
     decode: (stdout: string, exitCode: number | null) => {

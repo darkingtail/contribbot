@@ -2,9 +2,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { UpstreamStore } from '../../storage/upstream-store.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
 import { upstreamDaily, upstreamDailyAct, upstreamDailySkipNoise } from './upstream-daily.js'
 
 const github = vi.hoisted(() => ({ listReleases: vi.fn(), listTags: vi.fn(), getCompareCommits: vi.fn(), searchIssues: vi.fn() }))

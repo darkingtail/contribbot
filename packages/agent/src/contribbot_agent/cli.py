@@ -6,9 +6,10 @@ import sys
 from collections.abc import Callable
 
 from . import __version__
-from .backend import Analyzer, CodexAnalyzer, RulesAnalyzer
+from .backend import Analyzer, ProviderAnalyzer, RulesAnalyzer
 from .config import load_config, save_default_config
 from .executor import WorktreeExecutor
+from .provider import ProviderClient
 from .init_context import initialize_context
 from .mcp_client import ContribbotMcpClient
 from .models import KnowledgeCandidate, PatrolAction
@@ -25,9 +26,11 @@ def configure_console_encoding() -> None:
 
 
 def add_backend_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--backend", choices=("codex", "rules"), default="codex")
-    parser.add_argument("--model", help="Optional Codex model override.")
-    parser.add_argument("--timeout", type=int, default=300, help="Codex analysis timeout in seconds.")
+    parser.add_argument("--backend", choices=("provider", "rules"), default="provider",
+                        help="provider: the analyst profile from ~/.contribbot/providers.yaml; rules: offline smoke analysis.")
+    parser.add_argument("--profile", help="Analyst profile id; defaults to the analyst role in providers.yaml.")
+    parser.add_argument("--model", help="Optional model override for the profile.")
+    parser.add_argument("--timeout", type=int, default=300, help="Analysis turn timeout in seconds.")
     parser.add_argument("--max-investigation-rounds", type=int, default=3)
 
 
@@ -50,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     schedule = commands.add_parser("patrol-schedule", help="Run configured patrols once or continuously.")
     schedule.add_argument("--once", action="store_true", help="Run one due patrol batch and exit.")
     schedule.add_argument("--config", help="Path to agent JSON config.")
-    schedule.add_argument("--model", help="Optional Codex model override.")
+    schedule.add_argument("--model", help="Optional model override for the analyst profile.")
     schedule.add_argument("--timeout", type=int, default=300)
     schedule.add_argument("--show-unchanged", action="store_true", help="Print batches even when no project needs attention.")
 
@@ -68,19 +71,21 @@ def build_parser() -> argparse.ArgumentParser:
     tracking_choice.add_argument("--no-tracking", action="store_true", help="Explicitly confirm no tracking sources.")
     init.add_argument("--no-input", action="store_true", help="Do not prompt; leave unconfirmed tracking pending unless an explicit choice is provided.")
 
-    remediate = commands.add_parser("remediate", help="Let Codex modify an isolated worktree and validate it without publishing.")
+    remediate = commands.add_parser("remediate", help="Let the worker profile modify an isolated worktree and validate it without publishing.")
     remediate.add_argument("repo_path", help="Path to a clean local Git repository root.")
-    remediate.add_argument("--prompt", required=True, help="Implementation task for Codex.")
+    remediate.add_argument("--prompt", required=True, help="Implementation task for the worker.")
+    remediate.add_argument("--profile", help="Worker profile id; defaults to the worker role in providers.yaml.")
+    remediate.add_argument("--model", help="Optional model override for the worker profile.")
     remediate.add_argument("--base", default="HEAD", help="Git base ref for the worktree.")
     remediate.add_argument("--validate", action="append", default=[], help="Validation command; repeat for multiple commands.")
     remediate.add_argument("--timeout", type=int, default=900)
     return parser
 
 
-def analyzer_factory(backend: str, model: str | None, timeout: int) -> Callable[[], Analyzer]:
+def analyzer_factory(backend: str, model: str | None, timeout: int, profile: str | None = None) -> Callable[[], Analyzer]:
     if backend == "rules":
         return RulesAnalyzer
-    return lambda: CodexAnalyzer(model=model, timeout_seconds=timeout)
+    return lambda: ProviderAnalyzer(profile=profile, model=model, timeout_seconds=timeout)
 
 
 def confirm_knowledge(candidates: list[KnowledgeCandidate]) -> bool:
@@ -98,7 +103,7 @@ def confirm_action(action: PatrolAction) -> bool:
 
 
 async def run_patrol(args: argparse.Namespace) -> int:
-    analyzer = analyzer_factory(args.backend, args.model, args.timeout)()
+    analyzer = analyzer_factory(args.backend, args.model, args.timeout, args.profile)()
     runner = PatrolRunner(ContribbotMcpClient(), analyzer, args.max_investigation_rounds)
     if args.resume:
         result = await runner.resume(
@@ -118,7 +123,7 @@ async def run_patrol(args: argparse.Namespace) -> int:
 
 async def run_patrol_all(args: argparse.Namespace) -> int:
     result = await PatrolAllRunner(
-        analyzer_factory(args.backend, args.model, args.timeout), args.max_investigation_rounds
+        analyzer_factory(args.backend, args.model, args.timeout, args.profile), args.max_investigation_rounds
     ).run(args.repos or None)
     print(render_batch(result))
     return 1 if result.failures else 0
@@ -127,7 +132,7 @@ async def run_patrol_all(args: argparse.Namespace) -> int:
 async def run_schedule(args: argparse.Namespace) -> int:
     from pathlib import Path
     config = load_config(Path(args.config) if args.config else None)
-    factory = analyzer_factory(config.backend, args.model, args.timeout)
+    factory = analyzer_factory(config.backend, args.model, args.timeout, config.profile)
     scheduler = PatrolScheduler(config, factory)
     if args.once:
         result = await scheduler.run_once()
@@ -145,7 +150,7 @@ def run_remediate(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     print("Creating an isolated worktree. This command will not commit, push, or create a pull request.", file=sys.stderr)
-    result = WorktreeExecutor().execute(
+    result = WorktreeExecutor(provider=ProviderClient(profile=args.profile, model=args.model)).execute(
         Path(args.repo_path),
         args.prompt,
         base=args.base,

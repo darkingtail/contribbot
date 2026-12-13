@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { safeWriteFileSync } from './fs.js'
+import { safeWriteFileSync } from 'contribbot-core/storage/files'
 
 describe('safeWriteFileSync', () => {
   let directory: string

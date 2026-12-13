@@ -2,8 +2,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { RemoteEffects, assertRemoteEffectsSettled } from './remote-effects.js'
-import type { RemoteEffectRequest } from './remote-effects.js'
+import { RemoteEffects, assertRemoteEffectsSettled } from 'contribbot-core/todo/remote-effects'
+import type { RemoteEffectRequest } from 'contribbot-core/todo/remote-effects'
 import { fixtureRepository } from '../execution/__fixtures__/repository.js'
 
 describe('closed-kind remote effect journal', () => {

@@ -1,6 +1,6 @@
-import { UpstreamStore } from '../../storage/upstream-store.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import { repositoryDisplay, repositoryRefSchema, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { repositoryDisplay, repositoryRefSchema, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 export async function upstreamCompact(
   upstreamRepo: RepositoryRef,

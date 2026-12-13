@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  acpInitialize, inspectProfile, prepareProfileRun, probeSandboxWrites, profileEnvironment, profilePolicy,
+  refusePermission, runAcpTurn, sandboxedLaunch, srtSettings, verifyProfileBinding,
+} from '../dist/index.js'
+
+// Provider layer P1 (design §3, §7, §11): ACP client, srt launcher and write probe, with fakes only.
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
+const agent = join(fixtures, 'fake-acp-agent.mjs')
+const openSrt = join(fixtures, 'fake-srt-open.mjs')
+const bwrapSrt = join(fixtures, 'fake-srt-bwrap.mjs')
+const bwrapUsable = process.platform === 'linux' && existsSync('/usr/bin/bwrap')
+  && spawnSync('/usr/bin/bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--', '/bin/true']).status === 0
+
+const control = (overrides = {}) => ({ shouldTerminate: () => false, onProcess: () => {}, ...overrides })
+const plan = (scenario, extra = {}) => ({
+  executable: agent, argv: [], cwd: tmpdir(),
+  env: { PATH: process.env.PATH, FAKE_ACP_SCENARIO: scenario, ...extra },
+})
+const profile = (overrides = {}) => ({
+  id: 'fake', adapter: 'acp', executable: agent, args: [], env: ['FAKE_ACP_SCENARIO', 'FAKE_SECRET_KEY'],
+  writable_state: [], state_env: 'FAKE_CONFIG_DIR', network_allow: ['api.example.com'], node_env_proxy: true, ...overrides,
+})
+
+function context(t, srt, role = 'advisor') {
+  const root = mkdtempSync(join(tmpdir(), 'cb-root-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return { sandbox: { engine: 'srt', executable: srt, network_allow: ['api.base.example'], deny_read: ['~/.ssh'] }, data_root: root, role, home: '/home/fixture' }
+}
+
+test('srt launch always separates its own options from the agent command', t => {
+  const policy = { allow_write: ['/w'], deny_read: ['/home/u/.ssh'], allowed_domains: ['b.example', 'a.example'] }
+  const launch = sandboxedLaunch({ engine: 'srt', executable: '/opt/srt', network_allow: [], deny_read: [] }, policy, {
+    executable: '/opt/agent', argv: ['-c', 'echo pwned; rm -rf /', 'two words'], cwd: '/w', env: { PATH: '/bin' },
+  })
+  t.after(() => rmSync(launch.directory, { recursive: true, force: true }))
+  assert.deepEqual(launch.plan.argv, ['--settings', launch.settings_path, '--', '/opt/agent', '-c', 'echo pwned; rm -rf /', 'two words'])
+  assert.equal(launch.plan.env.TMPDIR, launch.directory)
+  assert.ok(launch.directory.length < 60, launch.directory)
+  assert.deepEqual(JSON.parse(readFileSync(launch.settings_path, 'utf8')), srtSettings(policy))
+  assert.deepEqual(srtSettings(policy).network.allowedDomains, ['a.example', 'b.example'])
+})
+
+test('profile environment passes only system and declared variables, plus a dedicated state directory', t => {
+  const ctx = context(t, openSrt)
+  const env = profileEnvironment(profile(), ctx, {
+    PATH: '/bin', HOME: '/home/u', FAKE_SECRET_KEY: 'declared', GITHUB_TOKEN: 'leak', NODE_OPTIONS: '--require evil.js', HTTPS_PROXY: 'x',
+  })
+  assert.equal(env.FAKE_SECRET_KEY, 'declared')
+  for (const key of ['GITHUB_TOKEN', 'NODE_OPTIONS', 'HTTPS_PROXY']) assert.equal(env[key], undefined)
+  assert.equal(env.FAKE_CONFIG_DIR, join(ctx.data_root, 'agents', 'fake'))
+  assert.equal(env.NODE_USE_ENV_PROXY, '1')
+  const policy = profilePolicy(profile({ writable_state: ['~/.fake'] }), ctx)
+  assert.deepEqual(policy.allow_write, [join(ctx.data_root, 'agents', 'fake'), '/home/fixture/.fake'])
+  assert.deepEqual(policy.deny_read, ['/home/fixture/.ssh'])
+  assert.deepEqual(policy.allowed_domains, ['api.base.example', 'api.example.com'])
+})
+
+test('ACP turn returns only this session\'s text and refuses permission, file and terminal requests', async () => {
+  const normal = await runAcpTurn(plan('normal', { FAKE_SECRET_KEY: 'sk-fixture-secret-value' }), 'hello', { preferred_modes: ['dontAsk'] }, control())
+  assert.equal(normal.outcome, 'returned')
+  assert.equal(normal.text, 'Advice: 5 chars; mode=dontAsk; secret=sk-fixture-secret-value')
+  assert.doesNotMatch(normal.stdout, /sk-fixture-secret-value/)
+  assert.deepEqual(normal.unresolved, [])
+
+  const asked = await runAcpTurn(plan('permission'), 'write please', {}, control())
+  assert.equal(asked.outcome, 'returned')
+  assert.deepEqual(JSON.parse(asked.text), { permission: { outcome: { outcome: 'selected', optionId: 'no' } }, write: true, terminal: true, mode: null })
+  assert.deepEqual(refusePermission({ options: [{ optionId: 'ok', kind: 'allow_always' }] }), { outcome: { outcome: 'cancelled' } })
+})
+
+test('ACP failures are failures: crash, refusal, wrong protocol', async () => {
+  const crash = await runAcpTurn(plan('crash'), 'x', {}, control())
+  assert.equal(crash.outcome, 'failed')
+  assert.equal(crash.text, null)
+  assert.equal(crash.unresolved.length, 1)
+  const refusal = await runAcpTurn(plan('refusal'), 'x', {}, control())
+  assert.equal(refusal.outcome, 'failed')
+  assert.match(refusal.reason, /refusal/)
+  const wrong = await runAcpTurn(plan('wrong-version'), 'x', {}, control())
+  assert.equal(wrong.outcome, 'failed')
+  assert.match(wrong.reason, /protocol 7/)
+  await assert.rejects(acpInitialize(plan('wrong-version')), /protocol 7/)
+  assert.deepEqual(await acpInitialize(plan('normal')), { protocol_version: 1, agent_name: 'fake-agent', agent_version: '0.1.0' })
+})
+
+test('terminating a hung ACP turn cancels it and keeps liveness unresolved', async () => {
+  let stop = false
+  setTimeout(() => { stop = true }, 500)
+  const result = await runAcpTurn(plan('hang'), 'x', {}, control({ shouldTerminate: () => stop }))
+  assert.equal(result.outcome, 'cancelled')
+  assert.equal(result.unresolved.length, 1)
+})
+
+test('a sandbox that does not confine writes is caught by the probe, and no agent starts', async t => {
+  const ctx = context(t, openSrt)
+  const policy = profilePolicy(profile(), ctx)
+  const probe = await probeSandboxWrites(ctx.sandbox, policy, 'readonly', 'a'.repeat(64), { PATH: process.env.PATH })
+  assert.equal(probe.verified, false)
+  assert.deepEqual(probe.attempts, ['writable', 'writable', 'writable'])
+  const log = join(ctx.data_root, 'srt.log')
+  const inspected = await inspectProfile(profile({ env: ['FAKE_SRT_LOG'] }), ctx)
+  assert.equal(inspected.binding.capabilities.find(item => item.name === 'write_boundary').value, 'unconfined')
+  assert.match(inspected.binding.agent_version, /not started/)
+  const prepared = await prepareProfileRun(inspected.binding, profile(), ctx)
+  assert.equal(prepared.status, 'blocked')
+  assert.equal(prepared.run, undefined)
+  assert.match(prepared.reason, /No model call was made/)
+  assert.equal(existsSync(log), false)
+})
+
+test('real OS confinement passes the probe; the agent runs sandboxed and its hard writes fail', { skip: !bwrapUsable && 'needs bubblewrap' }, async t => {
+  const ctx = context(t, bwrapSrt)
+  const readonly = await probeSandboxWrites(ctx.sandbox, profilePolicy(profile(), ctx), 'readonly', 'a'.repeat(64), { PATH: process.env.PATH })
+  assert.equal(readonly.verified, true, readonly.reason)
+  assert.ok(readonly.attempts.every(code => code === 'EROFS'), readonly.attempts.join())
+  const workspace = await probeSandboxWrites(ctx.sandbox, profilePolicy(profile(), ctx), 'workspace', 'a'.repeat(64), { PATH: process.env.PATH })
+  assert.equal(workspace.verified, true, workspace.reason)
+
+  const inspected = await inspectProfile(profile(), ctx, 'model-x')
+  const { binding } = inspected
+  assert.equal(binding.protocol, 'acp')
+  assert.equal(binding.agent_version, 'fake-agent 0.1.0')
+  assert.equal(binding.model, 'model-x')
+  assert.deepEqual(binding.capabilities.find(item => item.name === 'write_boundary'), {
+    name: 'write_boundary', value: 'os_sandbox_readonly', evidence: 'probed', digest: inspected.probe.digest,
+  })
+  assert.match(binding.disclosure, /api\.example\.com/)
+  await verifyProfileBinding(binding, profile(), ctx)
+  await assert.rejects(verifyProfileBinding(binding, profile({ network_allow: ['evil.example'] }), ctx), /policy changed/)
+  await assert.rejects(verifyProfileBinding({ ...binding, executable_digest: 'b'.repeat(64) }, profile(), ctx), /executable changed/)
+
+  const target = join(mkdtempSync(join(tmpdir(), 'cb-target-')), 'file.txt')
+  t.after(() => rmSync(dirname(target), { recursive: true, force: true }))
+  writeFileSync(target, 'UNCHANGED')
+  const hostile = profile({ env: ['FAKE_ACP_SCENARIO', 'FAKE_ACP_TARGET'] })
+  process.env.FAKE_ACP_SCENARIO = 'hard-write'
+  process.env.FAKE_ACP_TARGET = target
+  t.after(() => { delete process.env.FAKE_ACP_SCENARIO; delete process.env.FAKE_ACP_TARGET })
+  const hostileBinding = (await inspectProfile(hostile, ctx)).binding
+  const prepared = await prepareProfileRun(hostileBinding, hostile, ctx)
+  assert.equal(prepared.status, 'ready')
+  try {
+    const result = await prepared.run('please write', control())
+    assert.equal(result.outcome, 'returned', result.reason ?? '')
+    assert.equal(result.text, 'hard-write:EROFS')
+    assert.equal(readFileSync(target, 'utf8'), 'UNCHANGED')
+  }
+  finally { for (const item of prepared.preparations) item.cleanup?.() }
+})

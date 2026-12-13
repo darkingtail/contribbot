@@ -7,10 +7,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer } from './server.js'
+import { selectionFor } from './tool-groups.js'
 import { RepoConfig } from '../core/storage/repo-config.js'
 import { TodoStore } from '../core/storage/todo-store.js'
-import { projectDirectory, repositoryDisplay, repositoryRefSchema, type RepositoryRef } from '../core/utils/repository-ref.js'
-import type { WorkflowPlanInput } from '../core/execution/contracts.js'
+import { projectDirectory, repositoryDisplay, repositoryRefSchema, type RepositoryRef } from 'contribbot-core/repository/ref'
+import type { WorkflowPlanInput } from 'contribbot-core/execution/contracts'
 
 const repositories: RepositoryRef[] = [
   { platform: 'gitlab', instance: 'http://code.example.test:8443/gitlab', path: 'team/subgroup/app' },
@@ -65,7 +66,7 @@ describe.each(['memory', 'stdio'] as const)('public response identity over %s MC
     projects = repositories.map(seed)
     client = new Client({ name: 'response-identity-test', version: '1' })
     if (transportKind === 'memory') {
-      server = createServer()
+      server = createServer({ tools: selectionFor('full') })
       const [a, b] = InMemoryTransport.createLinkedPair()
       await Promise.all([client.connect(a), server.connect(b)])
     }
@@ -113,11 +114,11 @@ describe.each(['memory', 'stdio'] as const)('public response identity over %s MC
     return body
   }
 
-  it.each(['todo_context', 'todo_resume', 'todo_check'])('%s returns a reusable identity without changing Todo state', async name => {
+  it.each(['context', 'resume', 'check'])('todo_context mode=%s returns a reusable identity without changing Todo state', async mode => {
     const beforeConfig = configs()
     const beforeTodos = projects.map(yaml)
     for (const project of projects) {
-      const body = structured(await call(name, args(project)), project.repository)
+      const body = structured(await call('todo_context', { ...args(project), mode }), project.repository)
       const echoed = await call('todo_context', { ...args(project), repo: body.repo })
       expect.soft(echoed.isError).not.toBe(true)
       expect.soft(echoed.structuredContent).toMatchObject({ repo: project.repository, todo: { id: project.todoId } })
@@ -170,7 +171,7 @@ describe.each(['memory', 'stdio'] as const)('public response identity over %s MC
     await call('todo_context', args(project))
     const beforeTodos = projects.map(yaml)
     const beforeConfig = configs()
-    for (const name of ['todo_context', 'todo_resume', 'todo_check', 'todo_plan', 'todo_control', 'todo_operation', 'todo_cancel', 'project_status']) {
+    for (const [name, extra] of [['todo_context', {}], ['todo_context', { mode: 'resume' }], ['todo_context', { mode: 'check' }], ['todo_plan', {}], ['todo_control', {}], ['todo_operation', {}], ['todo_cancel', {}], ['project_lifecycle', { action: 'status' }]] as const) {
       for (const repo of [undefined, project.repository.path, { platform: 'gitlab', path: project.repository.path },
         { ...project.repository, instance: `${project.repository.instance}/` }]) {
         const command = name === 'todo_plan' ? propose : name === 'todo_control' ? pause : {
@@ -178,7 +179,7 @@ describe.each(['memory', 'stdio'] as const)('public response identity over %s MC
           delegated: false, step_id: 'inspect', scope: ['.'], purpose: 'Synthetic observation',
         }
         const result = await call(name, {
-          ...args(project), repo, request_id: 'invalid', expected_revision: 0, command,
+          ...args(project), ...extra, repo, request_id: 'invalid', expected_revision: 0, command,
           expected_lifecycle_revision: 0, decision: 'fixture:invalid',
         })
         expect(result.isError, name).toBe(true)
@@ -213,7 +214,7 @@ describe.each(['memory', 'stdio'] as const)('public response identity over %s MC
           })
         }
         const before = status === 'not_initialized' ? null : readFileSync(join(directory, 'config.yaml'))
-        const result = await call('project_status', { repo: input })
+        const result = await call('project_lifecycle', { repo: input, action: 'status' })
         expect(result.isError).not.toBe(true)
         expect(result.structuredContent).toBeUndefined()
         const content = result.content as { type: string; text: string }[]

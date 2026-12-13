@@ -7,8 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { localMachine } from '../execution/processes.js'
 import { createConsultStore } from './composition.js'
-import { digest } from './contracts.js'
-import type { ConsultStore } from './store.js'
+import { digest } from 'contribbot-core'
+import type { ConsultStore } from 'contribbot-core'
 import { withTodoLock } from 'contribbot-core'
 
 const fixture = fileURLToPath(new URL('./__fixtures__/dispatch-race-worker.ts', import.meta.url))
@@ -34,10 +34,12 @@ function reserve(store: ConsultStore) {
       digest: digest('Race fixture'), omitted: [],
     },
     binding: {
-      runtime: 'claude', executable: process.execPath, executable_digest: digest('race-runtime'),
-      runtime_version: 'fixture', binding_version: '1', model: null,
-      protocol: 'native-oneshot', transport: 'pipe', execution_location: 'local', model_location: 'unknown',
-      write_boundary: 'tool_free', read_boundary: 'tools_disabled',
+      profile: 'fixture-agent', adapter: 'acp', executable: process.execPath, executable_digest: digest('race-runtime'),
+      agent_version: 'fixture', binding_version: '2' as const, model: null,
+      protocol: 'acp' as const, transport: 'acp-stdio' as const, execution_location: 'local', model_location: 'unknown',
+      sandbox: { engine: 'srt' as const, executable: process.execPath, executable_digest: digest('srt'), policy_digest: digest('policy') },
+      capabilities: [{ name: 'write_boundary' as const, value: 'os_sandbox_readonly', evidence: 'probed' as const, digest: digest('probe') }],
+      read_boundary: 'credential_paths_denied' as const,
       disclosure: 'Race fixture.', disclosure_digest: digest('Race fixture.'),
     },
     authorization: { explicit_once: { source: 'fixture:user', statement: 'Run exactly one race fixture.' } },

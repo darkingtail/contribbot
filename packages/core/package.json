@@ -29,6 +29,16 @@
       "contribbot-source": "./src/execution/workflow.ts",
       "default": "./dist/execution/workflow.js"
     },
+    "./provider/config": {
+      "types": "./src/provider/config.ts",
+      "contribbot-source": "./src/provider/config.ts",
+      "default": "./dist/provider/config.js"
+    },
+    "./execution/next": {
+      "types": "./src/execution/next.ts",
+      "contribbot-source": "./src/execution/next.ts",
+      "default": "./dist/execution/next.js"
+    },
     "./repository/ref": {
       "types": "./src/repository/ref.ts",
       "contribbot-source": "./src/repository/ref.ts",
@@ -68,6 +78,96 @@
       "types": "./src/todo/pulls.ts",
       "contribbot-source": "./src/todo/pulls.ts",
       "default": "./dist/todo/pulls.js"
+    },
+    "./todo/issue-close-accounting": {
+      "types": "./src/todo/issue-close-accounting.ts",
+      "contribbot-source": "./src/todo/issue-close-accounting.ts",
+      "default": "./dist/todo/issue-close-accounting.js"
+    },
+    "./patrol/store": {
+      "types": "./src/patrol/store.ts",
+      "contribbot-source": "./src/patrol/store.ts",
+      "default": "./dist/patrol/store.js"
+    },
+    "./todo/remote-effects": {
+      "types": "./src/todo/remote-effects.ts",
+      "contribbot-source": "./src/todo/remote-effects.ts",
+      "default": "./dist/todo/remote-effects.js"
+    },
+    "./todo/refs": {
+      "types": "./src/todo/refs.ts",
+      "contribbot-source": "./src/todo/refs.ts",
+      "default": "./dist/todo/refs.js"
+    },
+    "./knowledge/entries": {
+      "types": "./src/knowledge/entries.ts",
+      "contribbot-source": "./src/knowledge/entries.ts",
+      "default": "./dist/knowledge/entries.js"
+    },
+    "./knowledge/proposals": {
+      "types": "./src/knowledge/proposals.ts",
+      "contribbot-source": "./src/knowledge/proposals.ts",
+      "default": "./dist/knowledge/proposals.js"
+    },
+    "./upstream/store": {
+      "types": "./src/upstream/store.ts",
+      "contribbot-source": "./src/upstream/store.ts",
+      "default": "./dist/upstream/store.js"
+    },
+    "./attention": {
+      "types": "./src/attention/attention.ts",
+      "contribbot-source": "./src/attention/attention.ts",
+      "default": "./dist/attention/attention.js"
+    },
+    "./todo/requests": {
+      "types": "./src/todo/requests.ts",
+      "contribbot-source": "./src/todo/requests.ts",
+      "default": "./dist/todo/requests.js"
+    },
+    "./todo/store": {
+      "types": "./src/todo/store.ts",
+      "contribbot-source": "./src/todo/store.ts",
+      "default": "./dist/todo/store.js"
+    },
+    "./todo/record-files": {
+      "types": "./src/todo/record-files.ts",
+      "contribbot-source": "./src/todo/record-files.ts",
+      "default": "./dist/todo/record-files.js"
+    },
+    "./todo/projection": {
+      "types": "./src/todo/projection.ts",
+      "contribbot-source": "./src/todo/projection.ts",
+      "default": "./dist/todo/projection.js"
+    },
+    "./todo/issue-close-journal": {
+      "types": "./src/todo/issue-close-journal.ts",
+      "contribbot-source": "./src/todo/issue-close-journal.ts",
+      "default": "./dist/todo/issue-close-journal.js"
+    },
+    "./storage/markdown": {
+      "types": "./src/storage/markdown.ts",
+      "contribbot-source": "./src/storage/markdown.ts",
+      "default": "./dist/storage/markdown.js"
+    },
+    "./storage/files": {
+      "types": "./src/storage/files.ts",
+      "contribbot-source": "./src/storage/files.ts",
+      "default": "./dist/storage/files.js"
+    },
+    "./todo/service": {
+      "types": "./src/todo/service.ts",
+      "contribbot-source": "./src/todo/service.ts",
+      "default": "./dist/todo/service.js"
+    },
+    "./knowledge/review": {
+      "types": "./src/knowledge/review.ts",
+      "contribbot-source": "./src/knowledge/review.ts",
+      "default": "./dist/knowledge/review.js"
+    },
+    "./storage/errors": {
+      "types": "./src/storage/errors.ts",
+      "contribbot-source": "./src/storage/errors.ts",
+      "default": "./dist/storage/errors.js"
     }
   },
   "scripts": {

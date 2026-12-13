@@ -2,7 +2,7 @@ import { TodoStore } from '../../storage/todo-store.js'
 import type { TodoEvidence, TodoExecutionProgress } from '../../storage/todo-store.js'
 import type { TodoExecutionPhase } from '../../enums.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 export interface TodoProgressFields {
   phase?: TodoExecutionPhase

@@ -1,18 +1,17 @@
-import { existsSync, unlinkSync } from 'node:fs'
+import { completeLocalTodo, deleteLocalTodo, planTodoAdd, TodoAdder, type TodoAddOutcome } from 'contribbot-core/todo/service'
 import { getIssue } from '../../clients/github.js'
-import { RecordFiles } from '../../storage/record-files.js'
 import { TodoStore } from '../../storage/todo-store.js'
 import { currentTodoExecution } from '../../storage/todo-store.js'
 import type { TodoItem } from '../../storage/todo-store.js'
 import { TODO_STATUSES, validateEnum } from '../../enums.js'
 import type { TodoType } from '../../enums.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import type { RepositoryInput, RepositoryRef } from '../../utils/repository-ref.js'
-import { difficultyEmoji, todayDate } from '../../utils/format.js'
+import type { RepositoryInput, RepositoryRef } from 'contribbot-core/repository/ref'
+import { difficultyEmoji } from '../../utils/format.js'
 import { detectTypeFromLabels } from '../../utils/github-helpers.js'
 import { closeManagedWithReadback } from '../../execution/closure.js'
 import type { ClosureRequest } from '../../execution/closure.js'
-import { formatTodoPullLinks } from '../../storage/todo-pulls.js'
+import { formatTodoPullLinks } from 'contribbot-core/todo/pulls'
 export { archiveTodos as todoArchive } from './todo-lifecycle.js'
 
 export type TodoCompletion = Omit<ClosureRequest, 'directory' | 'todo_id' | 'target'>
@@ -120,182 +119,71 @@ export async function todoList(repo?: RepositoryInput, status?: string): Promise
   return lines.join('\n')
 }
 
-export async function todoAdd(text: string, ref?: string, repo?: RepositoryInput): Promise<string> {
+/**
+ * With `requestId`, one creation request converges on one Todo however often it is retried
+ * (batch 2 of docs/plans/2026-09-24-todo-workflow-next-steps.md): same input returns the
+ * original Todo, different input is a conflict, an interrupted create is finished with the
+ * reserved Todo ID, and a Todo deleted since is reported instead of being created again.
+ */
+function addedLine(todo: TodoItem): string {
+  return `**${todo.title}** (${todo.type}${todo.ref ? `, ref: ${todo.ref}` : ''})`
+}
+
+function formatAdd(result: TodoAddOutcome): string {
+  switch (result.outcome) {
+    case 'created':
+      return `Added todo: ${addedLine(result.todo)} · Todo ID: \`${result.todo.id}\`${result.request_id ? ` · request \`${result.request_id}\`` : ''}`
+    case 'completed_interrupted':
+      return `Added todo: ${addedLine(result.todo)} · Todo ID: \`${result.todo.id}\` · completed the interrupted request \`${result.request_id}\``
+    case 'already_added':
+      return `Already added by request \`${result.request_id}\`: ${addedLine(result.todo)} · Todo ID: \`${result.todo.id}\`${result.archived ? ' · archived since' : ''}. Nothing new was created.`
+    case 'request_deleted':
+      return `The request \`${result.request_id}\` already created Todo \`${result.todo_id}\`, which has since been deleted. Nothing was created; use a new request_id to add it again.`
+    case 'exists':
+      return `Todo already exists: **${result.todo.title}** (${result.todo.type}, ref: ${result.todo.ref})`
+  }
+}
+
+/** Local steps live in contribbot-core (TodoAdder); this tool adds the GitHub issue lookup and formatting. */
+export async function todoAdd(text: string, ref?: string, repo?: RepositoryInput, requestId?: string): Promise<string> {
   const { owner, name, repository, directory: contribDir } = await resolveRepo(repo)
-  const issueRef = ref ? /^#?\d+$/.test(ref) : /^#\d+\s*/.test(text)
-  if (issueRef && (repository.platform !== 'github' || repository.instance !== 'https://github.com')) {
+  const plan = planTodoAdd(text, ref)
+  if (plan.issue_number !== null && (repository.platform !== 'github' || repository.instance !== 'https://github.com')) {
     throw new Error('Issue-backed Todo creation supports GitHub.com repositories only; no Todo or remote data was changed.')
   }
-  const store = new TodoStore(contribDir)
-  const records = new RecordFiles(contribDir)
+  const adder = new TodoAdder(contribDir, { text, ...(ref === undefined ? {} : { ref }), ...(requestId === undefined ? {} : { request_id: requestId }) })
+  const answered = adder.replay() ?? (plan.ref === null ? undefined : adder.existing(plan.ref))
+  if (answered) return formatAdd(answered)
 
-  const existingResult = (existing: ReturnType<TodoStore['findByRef']>): string | undefined => {
-    if (!existing) return undefined
-    if (!existing.id && existing.ref) {
-      const resolved = store.resolveItem(existing.ref)
-      if (resolved) existing = store.ensureTodoId(resolved.storeIndex) ?? existing
-    }
-    if (existing.ref) {
-      records.ensureTodoRecord(
-        existing.ref,
-        existing.title,
-        existing.type,
-        todayDate(),
-        existing.id,
-        { adoptUnowned: !store.hasArchivedRef(existing.ref, existing.id) },
-      )
-    }
-    return `Todo already exists: **${existing.title}** (${existing.type}, ref: ${existing.ref})`
-  }
-
-  let finalRef: string | null = null
+  let title = plan.title
   let type: TodoType = 'chore'
-  let title = text
-
-  // Determine ref: explicit parameter or extracted from text
-  const effectiveRef = ref || (() => {
-    const match = text.match(/^#(\d+)\s*/)
-    if (match) {
-      title = text.slice(match[0].length).trim() || text
-      return `#${match[1]}`
+  if (plan.issue_number !== null) {
+    try {
+      const issue = await getIssue(owner, name, plan.issue_number)
+      type = detectTypeFromLabels(issue.labels)
+      if ((!ref && title === text) || (ref && !text.trim())) title = issue.title
     }
-    return null
-  })()
-
-  if (effectiveRef) {
-    const normalizedRef = /^#?\d+$/.test(effectiveRef)
-      ? (effectiveRef.startsWith('#') ? effectiveRef : `#${effectiveRef}`)
-      : effectiveRef
-    const duplicate = store.transaction(() => existingResult(store.findByRef(normalizedRef)))
-    if (duplicate) return duplicate
-  }
-
-  if (!effectiveRef) {
-    // Auto-generate slug ref from English keywords in title
-    const words = text.match(/[a-zA-Z][a-zA-Z0-9]*/g) ?? []
-    let slug = words
-      .map(w => w.toLowerCase())
-      .filter(w => w.length > 1 && !['the', 'and', 'for', 'with', 'from', 'etc'].includes(w))
-      .slice(0, 3)
-      .join('-')
-    if (!slug) slug = `idea-${Date.now().toString(36).slice(-4)}`
-    finalRef = slug
-  }
-
-  if (effectiveRef) {
-    // Check if it's a numeric issue ref (pure number or #N)
-    const isIssueRef = /^#?\d+$/.test(effectiveRef)
-
-    if (isIssueRef) {
-      const refStr = effectiveRef.startsWith('#') ? effectiveRef : `#${effectiveRef}`
-      const issueNumber = Number.parseInt(refStr.replace('#', ''), 10)
-      finalRef = refStr
-
-      try {
-        const issue = await getIssue(owner, name, issueNumber)
-        type = detectTypeFromLabels(issue.labels)
-        if (!ref && title === text) {
-          title = issue.title
-        }
-        else if (ref && !text.trim()) {
-          title = issue.title
-        }
-      }
-      catch {
-        // GitHub API failed, use defaults
-      }
-    }
-    else {
-      // Custom slug ref (e.g. "playground")
-      finalRef = effectiveRef
+    catch {
+      // GitHub API failed, use defaults
     }
   }
-
-  return store.transaction(() => {
-    if (!effectiveRef && finalRef) {
-      const slug = finalRef
-      let counter = 2
-      while (store.findByRef(finalRef)) finalRef = `${slug}-${counter++}`
-    }
-    else if (finalRef) {
-      const duplicate = existingResult(store.findByRef(finalRef))
-      if (duplicate) return duplicate
-    }
-    const item = store.add({ ref: finalRef, title, type })
-    records.createTodoRecord(finalRef ?? `idea-${Date.now().toString(36).slice(-4)}`, title, type, todayDate(), item.id)
-    return `Added todo: **${item.title}** (${item.type}${item.ref ? `, ref: ${item.ref}` : ''}) · Todo ID: \`${item.id}\``
-  })
+  return formatAdd(adder.commit(plan, title, type))
 }
 
 export async function todoDelete(indexOrText: string, repo?: RepositoryInput, force = false): Promise<string> {
-  const { directory: contribDir } = await resolveRepo(repo)
-  const store = new TodoStore(contribDir)
-  const records = new RecordFiles(contribDir)
-
-  return store.transaction(() => {
-    let resolved = store.resolveItem(indexOrText)
-    if (!resolved) {
-      throw new Error(`Todo not found: "${indexOrText}". Use todo_list to see available items.`)
-    }
-
-    if (!resolved.item.id && resolved.item.ref && store.hasArchivedRef(resolved.item.ref)) {
-      const identified = store.ensureTodoId(resolved.storeIndex)
-      if (!identified) throw new Error(`Failed to assign a stable id to todo "${indexOrText}" before deletion.`)
-      resolved = { ...resolved, item: identified }
-    }
-
-    const deleted = store.delete(resolved.storeIndex, { force })
-    if (!deleted) {
-      throw new Error(`Failed to delete todo at index ${resolved.storeIndex}.`)
-    }
-
-    // Delete associated record file
-    if (deleted.ref) {
-      const recordPath = records.resolveOwnedRefPath(deleted.ref, deleted.id)
-      if (recordPath && existsSync(recordPath)) {
-        unlinkSync(recordPath)
-      }
-    }
-
-    return `Deleted: ~~${deleted.title}~~${deleted.ref ? ` (${deleted.ref})` : ''}`
-  })
+  const { directory } = await resolveRepo(repo)
+  const deleted = deleteLocalTodo(directory, indexOrText, { force })
+  return `Deleted: ~~${deleted.title}~~${deleted.ref ? ` (${deleted.ref})` : ''}`
 }
 
 export async function todoDone(indexOrText: string, repo?: RepositoryInput, completion?: TodoCompletion): Promise<string> {
   const { directory: contribDir } = await resolveRepo(repo)
-  const store = new TodoStore(contribDir)
-  const records = new RecordFiles(contribDir)
-
   if (completion) {
     const completed = await closeManagedWithReadback({
       ...completion, directory: contribDir, todo_id: indexOrText, target: { kind: 'local' },
     })
     return `${completed.status === 'done' ? 'Done' : 'Stopped'}: ${completed.title} · ${completed.executions.at(-1)?.workflow?.closure?.mode} · ${'archived' in completed ? 'already archived' : 'not archived'} · Todo ID: \`${completed.id}\``
   }
-  return store.transaction(() => {
-    const resolved = store.resolveItemForArchival(indexOrText)
-    if (!resolved) {
-      throw new Error(`Todo not found: "${indexOrText}". Use todo_list to see available items.`)
-    }
-
-    const identified = resolved.item.id ? resolved.item : store.ensureTodoId(resolved.storeIndex)
-    if (!identified?.id) throw new Error(`Failed to assign a stable id to todo "${indexOrText}" before archival.`)
-    if (identified.ref) {
-      records.ensureTodoRecord(
-        identified.ref,
-        identified.title,
-        identified.type,
-        todayDate(),
-        identified.id,
-        { adoptUnowned: !store.hasArchivedRef(identified.ref, identified.id) },
-      )
-    }
-
-    const completed = store.completeTodo(resolved.storeIndex, 'done', 'Todo completed.')
-    if (!completed) {
-      throw new Error(`Failed to complete todo at index ${resolved.storeIndex}.`)
-    }
-
-    return `Done: ~~${completed.title}~~${completed.ref ? ` (${completed.ref})` : ''} · ${'archived' in completed ? 'reconciled historical archival' : 'not archived'} · Todo ID: \`${completed.id}\``
-  })
+  const completed = completeLocalTodo(contribDir, indexOrText)
+  return `Done: ~~${completed.title}~~${completed.ref ? ` (${completed.ref})` : ''} · ${'archived' in completed ? 'reconciled historical archival' : 'not archived'} · Todo ID: \`${completed.id}\``
 }

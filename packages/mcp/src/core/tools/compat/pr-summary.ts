@@ -1,6 +1,6 @@
 import { getPull, getPullChecks, getPullFiles, getPullReviews, parseRepo } from '../../clients/github.js'
 import { markdownTable, relativeTime } from '../../utils/format.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 function groupFilesByComponent(files: { filename: string, status: string, additions: number, deletions: number }[]): Map<string, typeof files> {
   const groups = new Map<string, typeof files>()

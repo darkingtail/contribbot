@@ -436,6 +436,22 @@ describe('TodoStore', () => {
     expect(execution.evidence[0]!.revision).toBe('abc123')
   })
 
+  it('refuses a handwritten phase on a managed execution and points to the managed actions', () => {
+    const todoId = store.add({ ref: 'managed', title: 'Managed', type: 'feature' }).id!
+    const executionId = store.activateExecution(0).execution.id
+    store.applyWorkflow(todoId, executionId, { request_id: 'propose', expected_revision: 0, command: {
+      action: 'propose_plan', plan_id: 'p', plan: {
+        goal: 'Ship', completion_scope: 'task', remaining_scope: [], non_goals: [], scope: ['.'], risk: 'normal',
+        steps: [{ id: 'build', title: 'Build', scope: ['.'], depends_on: [], acceptance_ids: ['look'] }],
+        acceptance: [{ id: 'look', description: 'User looks', required: true, independent: false, kind: 'manual' }],
+      },
+    } })
+    expect(() => store.progressExecution(0, { phase: 'execute' })).toThrow(
+      new RegExp(`todo_id="${todoId}", execution_id="${executionId}".*workflow_revision 1.*now: confirm_plan.*No phase was written`),
+    )
+    expect(store.list()[0]!.executions[0]!.phase).not.toBe('execute')
+  })
+
   it('rejects evidence that requires but omits a revision', () => {
     store.add({ ref: 'phase3', title: 'Build Phase 3', type: 'feature' })
     store.activateExecution(0)

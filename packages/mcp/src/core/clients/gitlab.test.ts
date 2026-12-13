@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createGitLabIdentityVerifier, GITLAB_CREDENTIAL_BINDINGS_ENV } from './gitlab.js'
-import type { RepositoryRef } from '../utils/repository-ref.js'
+import type { RepositoryRef } from 'contribbot-core/repository/ref'
 
 const instance = 'https://code.example:8443/gitlab'
 const repository: RepositoryRef = { platform: 'gitlab', instance, path: 'team/subgroup/repo' }

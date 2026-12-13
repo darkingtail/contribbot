@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { readTodoModel } from 'contribbot-core'
 import type { TodoReadModel } from 'contribbot-core'
 import { TodoStore, currentTodoExecution } from '../storage/todo-store.js'
-import { activeControl, createWorkflow, planDigest, transitionWorkflow } from '../execution/workflow.js'
+import { activeControl, createWorkflow, planDigest, transitionWorkflow } from 'contribbot-core/execution/workflow'
 
 let directory: string
 beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'contribbot-todo-read-parity-')) })

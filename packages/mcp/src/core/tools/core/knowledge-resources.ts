@@ -1,11 +1,12 @@
-import { lstatSync, readFileSync } from 'node:fs'
+import { lstatSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { assertNoSymlinks } from '../../utils/fs.js'
+import { assertNoSymlinks } from 'contribbot-core/storage/paths'
 import { validatePathSegment } from '../../utils/config.js'
-import { projectDataRoot, repositoryDisplay } from '../../utils/repository-ref.js'
+import { projectDataRoot, repositoryDisplay } from 'contribbot-core/repository/ref'
 import { listStoredProjects } from './project-list.js'
 import { listProjectKnowledge } from './knowledge.js'
+import { readKnowledgeEntry } from 'contribbot-core/knowledge/entries'
 
 interface KnowledgeEntry {
   digest: string
@@ -38,10 +39,5 @@ export function readKnowledge(digest: string, knowledgeName: string): string | n
   if (!new RepoConfig(directory).load()) {
     throw new Error(`Missing schema v3 repository config: ${directory}`)
   }
-  const docPath = join(directory, 'knowledge', knowledgeName, 'README.md')
-  assertNoSymlinks(docPath)
-  const docStat = lstatSync(docPath, { throwIfNoEntry: false })
-  if (!docStat) return null
-  if (!docStat.isFile()) throw new Error(`Invalid project knowledge document: ${docPath}`)
-  return readFileSync(docPath, 'utf8')
+  return readKnowledgeEntry(directory, knowledgeName)
 }

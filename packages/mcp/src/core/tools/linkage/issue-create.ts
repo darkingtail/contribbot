@@ -1,9 +1,9 @@
 import { createIssue } from '../../clients/github.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { TodoStore } from '../../storage/todo-store.js'
-import { UpstreamStore } from '../../storage/upstream-store.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
 import { resolveRepo } from '../../utils/resolve-repo.js'
-import { repositoryRefSchema, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { repositoryRefSchema, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { todayDate } from '../../utils/format.js'
 import { detectTypeFromLabels } from '../../utils/github-helpers.js'
 

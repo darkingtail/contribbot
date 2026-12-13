@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkflowCommand, WorkflowState } from './contracts.js'
-import { createWorkflow, normalizeWorkflow, transitionWorkflow } from './workflow.js'
+import type { WorkflowCommand, WorkflowState } from 'contribbot-core/execution/contracts'
+import { createWorkflow, normalizeWorkflow, transitionWorkflow } from 'contribbot-core/execution/workflow'
 import { fixtureRepository } from './__fixtures__/repository.js'
 
 const stop = { action: 'request_control', control_id: 'pause', kind: 'pause',

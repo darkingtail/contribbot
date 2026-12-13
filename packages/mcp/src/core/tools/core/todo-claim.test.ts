@@ -14,7 +14,7 @@ import { todoClaim, withClaimLock } from './todo-claim.js'
 import { runLocalCommand } from '../../execution/local.js'
 import { fixtureRepository } from '../../execution/__fixtures__/repository.js'
 import { prepareClosure } from '../../execution/closure.js'
-import { RemoteEffects } from '../../storage/remote-effects.js'
+import { RemoteEffects } from 'contribbot-core/todo/remote-effects'
 
 const github = vi.hoisted(() => ({
   createComment: vi.fn(),

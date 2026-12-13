@@ -4,10 +4,10 @@ import { z } from 'zod'
 import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate, verifyCandidateManifest } from './candidate.js'
-import { candidateReferenceSchema } from './contracts.js'
-import type { WorkflowState } from './contracts.js'
+import { candidateReferenceSchema } from 'contribbot-core/execution/contracts'
+import type { WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace } from './processes.js'
-import { transitionWorkflow } from './workflow.js'
+import { transitionWorkflow } from 'contribbot-core/execution/workflow'
 
 export const reportInputSchema = z.object({
   directory: z.string().min(1), todo_id: z.string().min(1), execution_id: z.string().min(1),

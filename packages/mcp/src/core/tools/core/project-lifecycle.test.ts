@@ -7,7 +7,7 @@ import { projectList } from './project-list.js'
 import { projectInit } from './project-init.js'
 import { RepoConfig } from '../../storage/repo-config.js'
 import { repoConfig } from './repo-config-tool.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 vi.mock('../../clients/github.js', () => ({
   ghApi: vi.fn().mockResolvedValue({ full_name: 'owner/repo', fork: false }),
@@ -97,7 +97,7 @@ describe('project lifecycle', () => {
     await projectArchive(repository)
     const result = await projectInit(repository)
     expect(result).toContain('does not reactivate')
-    expect(result).toContain('project_restore')
+    expect(result).toContain('project_lifecycle(action=restore)')
     expect(new RepoConfig(dir).load()?.lifecycle.status).toBe('archived')
   })
 

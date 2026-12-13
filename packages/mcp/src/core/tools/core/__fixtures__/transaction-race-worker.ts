@@ -1,4 +1,4 @@
-import { withTodoLock } from '../../../storage/todo-lock.js'
+import { withTodoLock } from 'contribbot-core'
 import { TodoStore } from '../../../storage/todo-store.js'
 
 const directory = process.argv[2]!

@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getLatestRelease, getReleaseByTag, searchCommits } from '../../clients/github.js'
 import { RepoConfig } from '../../storage/repo-config.js'
-import { SyncReportStore } from '../../storage/sync-report-store.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { SyncReportStore } from 'contribbot-core'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { syncHistory, upstreamSyncCheck } from './upstream-sync-check.js'
 
 vi.mock('../../clients/github.js', async original => ({
@@ -164,8 +164,16 @@ it.skipIf(process.platform === 'win32')('does not read a linked sync history fil
   writeFileSync(outside, '**Total**: 99')
   const directory = join(projectDirectory(first), 'sync')
   mkdirSync(directory)
+  // A legacy top-level report is only counted, never opened, so a link there leaks nothing.
   symlinkSync(outside, join(directory, 'v1.md'), 'file')
+  const legacy = await syncHistory(first)
+  expect(legacy).toContain('1 legacy sync/*.md report(s) were not imported or read.')
+  expect(legacy).not.toContain('99')
 
+  // A link where reports are read (sync/releases/v1/<source>/<key>.md) is refused.
+  const reports = join(directory, 'releases', 'v1', 'a'.repeat(64))
+  mkdirSync(reports, { recursive: true })
+  symlinkSync(outside, join(reports, `${'b'.repeat(64)}.md`), 'file')
   await expect(syncHistory(first)).rejects.toThrow(/symbolic link/i)
 })
 

@@ -1,6 +1,6 @@
-import { PatrolStore } from '../../storage/patrol-store.js'
+import { PatrolStore } from 'contribbot-core/patrol/store'
 import { markdownTable } from '../../utils/format.js'
-import { repositoryDisplay, type RepositoryInput } from '../../utils/repository-ref.js'
+import { repositoryDisplay, type RepositoryInput } from 'contribbot-core/repository/ref'
 import { resolveRepo } from '../../utils/resolve-repo.js'
 
 function parseJson(value: string, label: string): unknown {

@@ -16,16 +16,7 @@ export function difficultyLabel(d: TodoDifficulty | null): string {
 
 export { todayDate } from 'contribbot-core'
 
-export function markdownTable(headers: string[], rows: string[][]): string {
-  const escape = (s: string) => s.replace(/\|/g, '\\|')
-  const separator = headers.map(() => '---')
-  const lines = [
-    `| ${headers.map(escape).join(' | ')} |`,
-    `| ${separator.join(' | ')} |`,
-    ...rows.map(row => `| ${row.map(escape).join(' | ')} |`),
-  ]
-  return lines.join('\n')
-}
+export { markdownTable } from 'contribbot-core/storage/markdown'
 
 export function truncate(str: string, maxLen: number): string {
   if (maxLen < 4) return str.slice(0, maxLen)

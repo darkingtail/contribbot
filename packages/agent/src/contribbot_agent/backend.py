@@ -1,119 +1,52 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from .models import PatrolAnalysis, PatrolSnapshot
+from .provider import ProviderClient, ProviderError
 
 
-def strict_json_schema(model: type[object]) -> dict[str, object]:
-    """Make Pydantic's schema acceptable to Codex strict structured output."""
-    schema = copy.deepcopy(model.model_json_schema())  # type: ignore[attr-defined]
-
-    def normalize(node: object) -> None:
-        if isinstance(node, dict):
-            properties = node.get("properties")
-            if isinstance(properties, dict):
-                original_required = set(node.get("required", []))
-                node["required"] = list(properties)
-                for name, child in properties.items():
-                    if name not in original_required and not _is_nullable(child):
-                        properties[name] = {"anyOf": [child, {"type": "null"}]}
-                    normalize(properties[name])
-            for value in node.values():
-                normalize(value)
-        elif isinstance(node, list):
-            for value in node:
-                normalize(value)
-
-    def _is_nullable(node: object) -> bool:
-        return isinstance(node, dict) and (
-            node.get("type") == ["string", "null"]
-            or node.get("type") == ["null", "string"]
-            or any(
-                isinstance(item, dict) and item.get("type") == "null"
-                for item in node.get("anyOf", [])
-            )
-        )
-
-    normalize(schema)
-    return schema
+def analysis_schema() -> dict[str, Any]:
+    """The schema the analyst's reply must match; the runner validates against it (draft 2020-12)."""
+    return PatrolAnalysis.model_json_schema()
 
 
 class Analyzer(Protocol):
     async def analyze(self, snapshot: PatrolSnapshot) -> PatrolAnalysis: ...
 
 
-class CodexAnalyzer:
-    def __init__(self, model: str | None = None, timeout_seconds: int = 300) -> None:
-        self.model = model
+class ProviderAnalyzer:
+    """Patrol analysis by the configured analyst profile, through ``contribbot-run provider exec``.
+
+    The runner checks the reply against the PatrolAnalysis JSON Schema and fails on any mismatch
+    (``structured_validated``); Pydantic validates it once more here. No retry, no other profile.
+    """
+
+    def __init__(
+        self,
+        profile: str | None = None,
+        model: str | None = None,
+        timeout_seconds: int = 300,
+        client: ProviderClient | None = None,
+    ) -> None:
+        self.client = client or ProviderClient(profile=profile, model=model)
         self.timeout_seconds = timeout_seconds
 
     async def analyze(self, snapshot: PatrolSnapshot) -> PatrolAnalysis:
         return await asyncio.to_thread(self._analyze_sync, snapshot)
 
     def _analyze_sync(self, snapshot: PatrolSnapshot) -> PatrolAnalysis:
-        codex = shutil.which("codex")
-        if not codex:
-            raise RuntimeError(
-                "Codex CLI was not found. Install Codex or run with --backend rules."
-            )
-
-        prompt = self._build_prompt(snapshot)
-        with tempfile.TemporaryDirectory(prefix="contribbot-patrol-") as temp_dir:
-            temp = Path(temp_dir)
-            schema_path = temp / "analysis.schema.json"
-            output_path = temp / "analysis.json"
-            schema_path.write_text(
-                json.dumps(strict_json_schema(PatrolAnalysis), indent=2),
-                encoding="utf-8",
-            )
-
-            command = [
-                codex,
-                "exec",
-                "--skip-git-repo-check",
-                "--ephemeral",
-                "--sandbox",
-                "read-only",
-                "--ignore-rules",
-                "--color",
-                "never",
-                "--output-schema",
-                str(schema_path),
-                "--output-last-message",
-                str(output_path),
-            ]
-            if self.model:
-                command.extend(["--model", self.model])
-            command.append("-")
-
-            result = subprocess.run(
-                command,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                cwd=temp_dir,
-                timeout=self.timeout_seconds,
-                check=False,
-            )
-            if result.returncode != 0:
-                detail = result.stderr.strip() or result.stdout.strip()
-                raise RuntimeError(f"Codex analysis failed: {detail[-2000:]}")
-            if not output_path.exists():
-                raise RuntimeError("Codex did not produce a structured analysis file.")
-
-            return PatrolAnalysis.model_validate_json(
-                output_path.read_text(encoding="utf-8")
-            )
+        result = self.client.run(
+            "analyst",
+            self._build_prompt(snapshot),
+            output_schema=analysis_schema(),
+            timeout_seconds=self.timeout_seconds,
+        )
+        if not result.ok:
+            raise ProviderError(f"Patrol analysis failed: {result.describe_failure()}", result)
+        return PatrolAnalysis.model_validate(result.structured)
 
     @staticmethod
     def _build_prompt(snapshot: PatrolSnapshot) -> str:
@@ -147,7 +80,11 @@ Safety rules:
 - use create only for a new knowledge target, append for an existing target,
   and revise only when proposed_content contains the complete replacement.
 
-Return only the JSON object required by the provided schema.
+Return exactly one JSON object that matches the JSON Schema below: no prose and
+no Markdown around it. A reply that does not match the schema is discarded.
+
+JSON Schema:
+{json.dumps(analysis_schema(), indent=2)}
 
 Repository snapshot:
 {snapshot.model_dump_json(indent=2)}
@@ -168,7 +105,7 @@ class RulesAnalyzer:
         else:
             summary = (
                 f"Collected {len(snapshot.observations)} repository observations. "
-                "Run with the Codex backend for qualitative maintenance judgment."
+                "Run with the provider backend for qualitative maintenance judgment."
             )
             health = "unknown"
 

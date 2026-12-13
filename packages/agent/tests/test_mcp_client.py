@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from contribbot_agent.mcp_client import McpServerUnavailable, default_mcp_server
+from contribbot_agent.mcp_client import McpServerUnavailable, default_mcp_server, server_env
 
 
 def make_checkout(root: Path, name: str = "contribbot") -> Path:
@@ -47,3 +47,12 @@ def test_the_real_checkout_is_found_from_the_installed_module() -> None:
 
     assert Path(config.args[0]).name == "dev-mcp.mjs"
     assert (Path(config.cwd) / "packages" / "agent").is_dir()
+
+
+def test_server_uses_the_patrol_tool_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CONTRIBBOT_TOOL_GROUPS", "main,-upstream")
+
+    env = server_env()
+
+    assert env["CONTRIBBOT_TOOL_GROUPS"] == "patrol"
+    assert env["CONTRIBBOT_QUIET"] == "1"

@@ -1,5 +1,5 @@
 import { parseRepo, createComment } from '../../clients/github.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 export async function commentCreate(
   number: number,

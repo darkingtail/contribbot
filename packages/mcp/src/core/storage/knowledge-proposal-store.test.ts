@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, readFileSync, existsSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { KnowledgeProposalStore, type ProposalInput } from './knowledge-proposal-store.js'
+import { KnowledgeProposalStore, type ProposalInput } from 'contribbot-core/knowledge/proposals'
 import { fixtureRepository } from '../execution/__fixtures__/repository.js'
 
 function sampleInput(overrides: Partial<ProposalInput> = {}): ProposalInput {

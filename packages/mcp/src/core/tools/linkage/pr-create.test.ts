@@ -11,7 +11,7 @@ import { todoUpdate } from '../core/todo-update.js'
 import { prCreate } from './pr-create.js'
 import { runLocalCommand } from '../../execution/local.js'
 import { fixtureRepository } from '../../execution/__fixtures__/repository.js'
-import { RemoteEffects } from '../../storage/remote-effects.js'
+import { RemoteEffects } from 'contribbot-core/todo/remote-effects'
 
 const github = vi.hoisted(() => ({
   createPull: vi.fn(),

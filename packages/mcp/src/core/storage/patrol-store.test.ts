@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PatrolStore } from './patrol-store.js'
+import { PatrolStore } from 'contribbot-core/patrol/store'
 
 describe('PatrolStore', () => {
   let dir: string

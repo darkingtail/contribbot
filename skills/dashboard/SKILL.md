@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: "[repository]"
+  tool-groups: "project todo upstream"
+  optional-tool-groups: "github"
 ---
 
 # Dashboard — 项目仪表盘
 
 通过 MCP 工具查看项目状态。不提供 repo 时展示跨项目视图。
+
+> 工具组：需要 `project`、`todo`、`upstream`（默认开启）。可选 `github`（默认关闭）：下文用到该组工具的步骤，未开启时改用宿主自己的 GitHub 能力（例如 `gh`），`gh` 命令加 `-R {owner}/{repo}`（GitHub.com 的 path）。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 ## 前置
 
@@ -31,7 +35,8 @@ metadata:
 并行调用以下 MCP 工具：
 
 1. `repo_config` — 获取项目模式（repo）
-2. `project_dashboard` — 项目全貌：issues/PRs/commits/release（repo）
+2. `project_dashboard` — 项目全貌：issues/PRs/commits/release（repo）。
+   github 组，默认关闭；未开启时用 `gh issue list`、`gh pr list`、`gh release view` 和 `gh api repos/{owner}/{repo}/commits` 汇总同样的信息
 3. `repo_info` — 仓库元信息：stars/forks/topics/license（repo）
 4. `todo_list` — 本地 todo 统计（repo）
 5. `upstream_list` — 上游追踪统计（repo，如有追踪源）
@@ -48,9 +53,9 @@ metadata:
 ## 项目归档与恢复
 
 - 项目状态与 Todo 状态无关；不要用 `todo_archive` 代替项目归档。
-- 用户明确要求归档某项目：调用 `project_archive({ repo })`，然后
-  `project_status({ repo })` 读取 JSON 校验为 `archived`。
-- 用户明确要求恢复维护：调用 `project_restore({ repo })`，读回状态为 `active`。
+- 用户明确要求归档某项目：调用 `project_lifecycle({ repo, action: "archive" })`，然后
+  `project_lifecycle({ repo, action: "status" })` 读取 JSON 校验为 `archived`。
+- 用户明确要求恢复维护：调用 `project_lifecycle({ repo, action: "restore" })`，读回状态为 `active`。
 - 项目身份不清楚时先核实；不要从同名项目或 parent 猜测，也不要批量归档。
 - 不删除目录、不关闭 GitHub issue/PR、不归档 GitHub 仓库、不标记未完成任务为完成。
 - 归档后历史数据保留，默认巡检不选中；显式巡检/恢复旧 Run 也会被阻止。

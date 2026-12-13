@@ -5,23 +5,24 @@ import { z } from 'zod'
 import { isDeepStrictEqual } from 'node:util'
 import { RepoConfig } from '../storage/repo-config.js'
 import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
-import { projectDirectory, repositoryRefSchema, sameRepository } from '../utils/repository-ref.js'
+import { projectDirectory, repositoryRefSchema, sameRepository } from 'contribbot-core/repository/ref'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate } from './candidate.js'
 import { observeCheck, recoverCheck, runCheck } from './checks.js'
 import { closeManagedWithReadback } from './closure.js'
-import { relocationRecordSchema, workflowCommandSchema } from './contracts.js'
+import { relocationRecordSchema, workflowCommandSchema } from 'contribbot-core/execution/contracts'
 import { recordCheckReport } from './reports.js'
 import { runDelegation } from './delegation.js'
-import { activeControl, assertDispatchAllowed, completionCoverage, controlIsPaused, deliveryRequirements, unresolvedOperations } from './workflow.js'
+import { activeControl, assertDispatchAllowed, completionCoverage, controlIsPaused, deliveryRequirements, unresolvedOperations } from 'contribbot-core/execution/workflow'
 import { verifyReadiness } from './verification.js'
 import { assertLocalWorkspace, localMachine } from './processes.js'
 import { reconcileCheck } from './reconciliation.js'
 import { issueClosureAccounting, reconcileClosure } from './closure-reconciliation.js'
 import { cancelPendingClose, settleControl } from './control.js'
-import { RemoteEffects } from '../storage/remote-effects.js'
-import type { WorkflowCommand, WorkflowState } from './contracts.js'
+import { RemoteEffects } from 'contribbot-core/todo/remote-effects'
+import type { WorkflowCommand, WorkflowState } from 'contribbot-core/execution/contracts'
 import { collectRemoteDeliveries } from './remote-delivery.js'
+import { suggestNext } from 'contribbot-core/execution/next'
 
 const text = z.string().trim().min(1)
 export const localIdentitySchema = z.object({
@@ -102,7 +103,7 @@ export function executionContext(directory: string, todoId: string, executionId?
     const control = activeControl(workflow)
     if (control) {
       recovery.push(controlIsPaused(workflow)
-        ? `Paused by ${control.id}. Resume explicitly through the local continue action; todo_resume only repairs the document.`
+        ? `Paused by ${control.id}. Resume explicitly through the local continue action; todo_context(mode=resume) only repairs the document.`
         : `${control.kind} requested (${control.id}); not yet safely settled. Stop new assignments and recover/account for existing operations.`)
       if (workflow.closing_id) {
         recovery.push(pendingClose?.intent.target.kind === 'local'
@@ -136,6 +137,14 @@ export function executionContext(directory: string, todoId: string, executionId?
     workflow_revision: execution ? workflow?.revision ?? 0 : null,
     workspace_observation: 'not_observed' as const,
     readiness: null,
+    // A sourced suggestion, not an instruction or permission; `execution.next` is history.
+    next_suggestion: suggestNext(todo, {
+      ...(execution ? { execution } : {}),
+      pending: remoteEffects.filter(effect => effect.state !== 'linked').map(effect => ({
+        kind: 'remote_effect' as const, id: effect.id, at: effect.started_at,
+        summary: `${effect.request.kind} request ${effect.id} is ${effect.state}.`,
+      })),
+    }),
     completion_coverage: coverage,
     delivery_requirements: deliveryRequirements(workflow),
     control: workflow ? { request: activeControl(workflow) ?? null,

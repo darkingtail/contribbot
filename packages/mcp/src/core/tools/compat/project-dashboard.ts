@@ -2,7 +2,7 @@ import { getLatestRelease, getRepoCommits, getRepoIssues, getRepoPulls, parseRep
 import { markdownTable, relativeTime, truncate } from '../../utils/format.js'
 import { listProjectKnowledge } from '../core/knowledge.js'
 import { countPendingProposals } from '../core/knowledge-evolution.js'
-import type { RepositoryInput, RepositoryRef } from '../../utils/repository-ref.js'
+import type { RepositoryInput, RepositoryRef } from 'contribbot-core/repository/ref'
 
 export async function projectDashboard(repo?: RepositoryInput): Promise<string> {
   const { owner, name } = parseRepo(repo)

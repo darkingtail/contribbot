@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stringify } from 'yaml'
 import { TodoStore } from './todo-store.js'
-import { linkTodoPull, normalizeTodoPulls, todoPulls } from './todo-pulls.js'
+import { linkTodoPull, normalizeTodoPulls, todoPulls } from 'contribbot-core/todo/pulls'
 import { fixtureRepository } from '../execution/__fixtures__/repository.js'
 
 const repository = fixtureRepository('owner/repo')

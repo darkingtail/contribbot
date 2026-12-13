@@ -2,8 +2,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { ghApi } from '../../clients/github.js'
 import { RepoConfig } from '../../storage/repo-config.js'
 import { resolveRepoIdentity } from '../../utils/resolve-repo.js'
-import { assertNoSymlinks } from '../../utils/fs.js'
-import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { assertNoSymlinks } from 'contribbot-core/storage/paths'
+import { projectDirectory, repositoryDisplay, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { getKnowledgeDir, getKnowledgePath } from './knowledge.js'
 
 const GUIDANCE_PATHS = [

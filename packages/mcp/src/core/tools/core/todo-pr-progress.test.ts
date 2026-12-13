@@ -4,12 +4,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TodoStore } from '../../storage/todo-store.js'
-import { RecordFiles } from '../../storage/record-files.js'
+import { RecordFiles } from 'contribbot-core/todo/record-files'
 import { todoDetail } from './todo-detail.js'
 import { todoUpdate } from './todo-update.js'
 import { observeTodoPulls } from './todo-pr-progress.js'
 import { fixtureRepository } from '../../execution/__fixtures__/repository.js'
-import { pullIdentity } from '../../storage/todo-pulls.js'
+import { pullIdentity } from 'contribbot-core/todo/pulls'
 
 const github = vi.hoisted(() => ({ getPull: vi.fn(), getPullReviews: vi.fn() }))
 vi.mock('../../clients/github.js', () => github)

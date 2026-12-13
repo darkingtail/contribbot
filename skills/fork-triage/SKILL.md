@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository>
+  tool-groups: "project upstream delivery"
+  optional-tool-groups: "github"
 ---
 
 # Fork Triage — 同源追踪决策
 
 通过 MCP 工具评估 fork source 的 commits 对二开分支的影响，辅助 cherry-pick 决策。
+
+> 工具组：需要 `project`、`upstream`、`delivery`（默认开启）。可选 `github`（默认关闭）：下文用到该组工具的步骤，未开启时改用宿主自己的 GitHub 能力（例如 `gh`），`gh` 命令加 `-R {owner}/{repo}`（GitHub.com 的 path）。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 适用场景：
 - **#3**: fork + 二开（如 plane/feature-dev）
@@ -48,7 +52,9 @@ metadata:
 先获取证据：
 
 1. 对每条 pending commit 调用 `commit_detail`（`repo={parent.repository 完整对象}`、`ref={sha}`），读取 changed files 和 patch。
+   github 组，默认关闭；未开启时用 `gh api repos/{parent owner}/{parent repo}/commits/{sha}`。
 2. 调用 `compare_refs`（`repo={管理主体完整对象}`、`base={默认分支}`、`head={二开分支}`），确认二开分支实际修改过哪些文件。
+   github 组，默认关闭；未开启时用 `gh api repos/{owner}/{repo}/compare/{base}...{head}`。
 3. 将上游 commit 与二开分支的 changed files 交叉比较，再判断相关性和冲突风险。
 
 如果 GitHub 没有返回 patch，或二开分支名称不明确，应将结论标为“观察/证据不足”，不能猜测无冲突。

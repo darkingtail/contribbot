@@ -6,8 +6,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ghApi } from '../core/clients/github.js'
 import { RepoConfig, type ParentConfig } from '../core/storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../core/utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { createServer } from './server.js'
+import { selectionFor } from './tool-groups.js'
 
 vi.mock('../core/clients/github.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../core/clients/github.js')>(),
@@ -44,7 +45,7 @@ describe('explicit parent_refresh MCP entry', () => {
     vi.stubEnv('USERPROFILE', home)
     vi.mocked(ghApi).mockReset()
     store = new RepoConfig(projectDirectory(repository))
-    server = createServer()
+    server = createServer({ tools: selectionFor('full') })
     client = new Client({ name: 'parent-refresh-test', version: '0.0.0' })
     const [a, b] = InMemoryTransport.createLinkedPair()
     await Promise.all([client.connect(a), server.connect(b)])

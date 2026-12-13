@@ -4,8 +4,8 @@ import { currentTodoExecution, TodoStore } from '../storage/todo-store.js'
 import { ExecutionArtifacts } from './artifacts.js'
 import { captureCandidate, verifyCandidateManifest } from './candidate.js'
 import { observeCheck, readRecordedCheck } from './checks.js'
-import { candidateReferenceSchema, operationSchema, processHandleSchema } from './contracts.js'
-import type { CandidateReference, WorkflowOperation, WorkflowState } from './contracts.js'
+import { candidateReferenceSchema, operationSchema, processHandleSchema } from 'contribbot-core/execution/contracts'
+import type { CandidateReference, WorkflowOperation, WorkflowState } from 'contribbot-core/execution/contracts'
 import { assertLocalWorkspace, localMachine, observeProcess } from './processes.js'
 
 const text = z.string().trim().min(1).max(16_384)

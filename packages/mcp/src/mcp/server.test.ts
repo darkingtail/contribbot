@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer } from './server.js'
+import { selectionFor } from './tool-groups.js'
 
 describe('createServer tool schemas', () => {
   let client: Client | undefined
   let server: ReturnType<typeof createServer> | undefined
 
   async function listTools() {
-    server = createServer()
+    server = createServer({ tools: selectionFor('full') })
     client = new Client({ name: 'contribbot-test', version: '0.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     await Promise.all([
@@ -91,9 +92,8 @@ describe('createServer tool schemas', () => {
 
   it('registers lifecycle tools and an optional global list filter', async () => {
     const { tools } = await listTools()
-    for (const name of ['project_archive', 'project_restore', 'project_status']) {
-      expect(tools.find(t => t.name === name)?.inputSchema.required).toContain('repo')
-    }
+    const lifecycle = tools.find(t => t.name === 'project_lifecycle')
+    expect(lifecycle?.inputSchema.required).toEqual(expect.arrayContaining(['repo', 'action']))
     const list = tools.find(t => t.name === 'project_list')!
     expect(list.inputSchema.properties).toHaveProperty('status')
     expect(list.inputSchema.required ?? []).not.toContain('repo')
@@ -191,10 +191,10 @@ describe('createServer tool schemas', () => {
 
   it('requires an explicit force option for destructive todo archive compaction', async () => {
     const { tools } = await listTools()
-    const compact = tools.find(t => t.name === 'todo_compact')
+    const maintain = tools.find(t => t.name === 'todo_maintain')
 
-    expect(compact).toBeDefined()
-    expect(compact!.inputSchema.properties).toHaveProperty('force')
+    expect(maintain).toBeDefined()
+    expect(maintain!.inputSchema.properties).toHaveProperty('force')
   })
 
   it('registers repository investigation tools as repository-scoped tools', async () => {
@@ -235,7 +235,7 @@ describe('createServer tool schemas', () => {
 
 describe('upstream confirmation tool guidance', () => {
   it('exposes pending and explicit-none semantics to MCP hosts', async () => {
-    const server = createServer()
+    const server = createServer({ tools: selectionFor('full') })
     const client = new Client({ name: 'init-contract-test', version: '0.0.0' })
     const [a, b] = InMemoryTransport.createLinkedPair()
     try {

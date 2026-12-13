@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WorkflowState } from './contracts.js'
+import type { WorkflowState } from 'contribbot-core/execution/contracts'
 import type { Candidate } from './candidate.js'
 
 const fixture = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ vi.mock('./artifacts.js', () => ({
 }))
 
 import { collectRemoteDeliveries, remoteDeliveryObservations } from './remote-delivery.js'
-import { createWorkflow } from './workflow.js'
+import { createWorkflow } from 'contribbot-core/execution/workflow'
 import { fixtureRepository } from './__fixtures__/repository.js'
 
 const sha = (number: number) => number.toString(16).padStart(40, '0')

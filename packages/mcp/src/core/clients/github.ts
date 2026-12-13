@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { validatePathSegment } from '../utils/config.js'
-import { parseRepositoryInput, type RepositoryInput } from '../utils/repository-ref.js'
+import { parseRepositoryInput, type RepositoryInput } from 'contribbot-core/repository/ref'
 
 const execFileAsync = promisify(execFile)
 

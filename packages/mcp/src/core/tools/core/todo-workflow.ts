@@ -2,7 +2,7 @@ import { applyHostCommand, executionContext } from '../../execution/local.js'
 import { resolveRepo } from '../../utils/resolve-repo.js'
 import { TodoStore } from '../../storage/todo-store.js'
 import { todoConsultations } from '../../consult/projection.js'
-import type { RepositoryInput } from '../../utils/repository-ref.js'
+import type { RepositoryInput } from 'contribbot-core/repository/ref'
 
 export async function todoContext(repo: RepositoryInput, todoId: string, executionId?: string, repairDocument = false) {
   const canonical = await resolveRepo(repo)

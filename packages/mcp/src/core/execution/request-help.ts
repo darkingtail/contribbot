@@ -8,7 +8,7 @@ import { hostActions, hostRequestSchema, localIdentitySchema, workspaceRequestSc
 import { checkReconciliationRequestSchema } from './reconciliation.js'
 import { reportInputSchema } from './reports.js'
 import { cancelCloseRequestSchema, continueRequestSchema, pauseSettlementSchema } from './control.js'
-import { repositoryRefSchema } from '../utils/repository-ref.js'
+import { repositoryRefSchema } from 'contribbot-core/repository/ref'
 
 // Internal/CLI fields are not part of request.json; repository identity is.
 const excludedFields = { directory: true, data_root: true, action: true } as const

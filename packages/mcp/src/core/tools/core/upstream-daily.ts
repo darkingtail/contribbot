@@ -1,10 +1,10 @@
 import { parseRepo, getCompareCommits, listReleases, listTags, searchIssues } from '../../clients/github.js'
-import { UpstreamStore } from '../../storage/upstream-store.js'
+import { UpstreamStore } from 'contribbot-core/upstream/store'
 import { DAILY_COMMIT_ACTIONS, validateEnum } from '../../enums.js'
 import type { DailyCommitAction } from '../../enums.js'
 import { markdownTable } from '../../utils/format.js'
 import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
-import { repositoryDisplay, repositoryRefSchema, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { repositoryDisplay, repositoryRefSchema, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 
 function parseCommitType(message: string): string {
   const firstLine = message.split('\n')[0] ?? ''

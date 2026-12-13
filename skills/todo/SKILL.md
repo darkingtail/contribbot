@@ -5,11 +5,15 @@ metadata:
   author: darkingtail
   version: "3.0.0"
   argument-hint: <repository> [action] [args...]
+  tool-groups: "todo execution delivery"
+  optional-tool-groups: "consult"
 ---
 
 # Todo — 任务日常管理
 
 通过 MCP 工具管理 todo 全生命周期。
+
+> 工具组：需要 `todo`、`execution`、`delivery`（默认开启）。可选 `consult`（默认关闭）：未开启时不发起顾问咨询，告诉用户开启方法。缺工具时用 `contribbot_tools` 查看当前开启的组。
 
 当前源码只接受 `idea/backlog/active/paused/done/cancelled`，PR 进度独立。
 旧 Todo 状态 `pr_submitted` / `not_planned` 的读写均拒绝，不自动转换。
@@ -20,7 +24,7 @@ metadata:
 开发态入口随本 Skill 提供，不以 PATH 中没有 `contribbot-exec` 就认定缺失，
 也不使用 Python 的 `uv tool list` 判断 Node 工具是否可用。
 
-已有 managed workflow 时，先用 `todo_context` / `todo_resume` 读取稳定 Todo ID、
+已有 managed workflow 时，先用 `todo_context`（需要修复派生文档时 `mode=resume`）读取稳定 Todo ID、
 execution ID、方案和恢复建议，再读 [执行闭环](references/execution.md)。
 不要用 `todo_progress` 或省略 completion 的 `todo_done` 替代 managed 验收或收尾。
 无 workflow 的任务使用下面的非受管入口，不冒充“已验证”。
@@ -46,11 +50,11 @@ execution ID、方案和恢复建议，再读 [执行闭环](references/executio
 | 领取子任务 | claim | `todo_claim` | GitHub 公开操作须授权 |
 | 取消未开工或非受管任务 | cancel | `todo_cancel` | 精确稳定 ID、生命周期版本和明确决定；不自动归档 |
 | 完成任务 | done | `todo_done` | 不自动归档 |
-| 恢复展示 | restore | `todo_restore` | 保留终态，不启动执行 |
-| 重新打开 | reopen | `todo_reopen` | 回到 backlog，不启动执行 |
-| 删除任务 | delete | `todo_delete` | 明确确认破坏性操作 |
+| 恢复展示 | restore | `todo_maintain(action=restore)` | 保留终态，不启动执行 |
+| 重新打开 | reopen | `todo_maintain(action=reopen)` | 回到 backlog，不启动执行 |
+| 删除任务 | delete | `todo_maintain(action=delete)` | 明确确认破坏性操作 |
 | 归档 | archive | `todo_archive` | 预览后明确选定快照 |
-| 清理归档 | compact | `todo_compact` | 与归档不同，会删除历史 |
+| 清理归档 | compact | `todo_maintain(action=compact)` | 与归档不同，会删除历史 |
 | 请求顾问意见 | consult | `consult_prepare/request/status/read/decide` + Runner | 读取相邻 `consult/SKILL.md`；建议不算验收，不自动变更任务 |
 
 ---
@@ -67,6 +71,11 @@ execution ID、方案和恢复建议，再读 [执行闭环](references/executio
 - `repo`
 - `text`：任务描述
 - `ref`（可选）：GitHub issue 编号，自动拉取 issue 信息并从 labels 推断 type
+
+- `request_id`（建议传）：本次新建请求的幂等键，由你为这一次新建生成（例如 `add-<时间戳>-<随机串>`），
+  不从标题推导。回复丢失、超时或不确定是否已建好时，**用同一个 `request_id` 原样重试**：
+  已建好会返回原 Todo ID，不会重复创建；同键不同内容会被拒绝且不写入；Todo 已被删除时只报告，不会重建。
+  结果不明时不要换新键重发。
 
 注意：ref 不可与已有 todo 重名（实现文档以 ref 命名，重名会覆盖）。自动生成的 slug ref 已有去重逻辑，手动传 ref 时需确认唯一。
 
@@ -87,8 +96,8 @@ PR 观察不是验收证据，不自动完成、取消或归档 Todo；现有 PR
 显式计划远端交付由本地 `inspect`/收尾入口现场查询并核对 scoped 内容，
 不是使用本节的 PR 详情缓存。具体声明和限制见执行参考。
 
-只恢复到普通列表，用稳定 ID 调用 `todo_restore`，保留结束状态。
-明确重新打开用 `todo_reopen`，回到 backlog 但不创建执行。
+只恢复到普通列表，用稳定 ID 调用 `todo_maintain(action=restore)`，保留结束状态。
+明确重新打开用 `todo_maintain(action=reopen)`，回到 backlog 但不创建执行。
 用户明确“重开并继续工作”时，可用稳定 ID 调用 `todo_activate` 一次编排；
 仅查看或恢复历史不授予开工权限。不要重新添加同名 Todo。
 
@@ -162,7 +171,7 @@ control_id、pause/cancel、真实 decision 和 note。停止请求不等于安�
 不强杀进程、不回滚、不归档，也不关闭 Issue。
 先观察、恢复并处置原操作；本地 `settle-pause` 核实后才是 paused。
 明确继续/撤回停止用本地 `continue`，同轮恢复但需要新的 yield 和适用检查；
-`todo_resume` 仍只读上下文/修复文档，不会恢复派工。
+`todo_context(mode=resume)` 仍只读上下文/修复文档，不会恢复派工。
 明确取消先记录 `kind=cancel`，再以匹配 decision 的本地 stopped 收尾记为 cancelled。
 源码能力是否已连接须实际核实；缺能力时报告限制，不回退旧状态或静默改 YAML。
 旧写入器不能和这些新字段共用实时数据根，开发验证使用隔离数据。
@@ -197,7 +206,7 @@ managed Todo 使用执行闭环的本地 `close` 或带 `completion` 的 `todo_d
 
 ## delete
 
-调用 `todo_delete`，参数：`repo`、`item`（列表全局编号、完整 ref、精确标题或标题关键词）。
+调用 `todo_maintain`，参数：`repo`、`action=delete`、`item`（列表全局编号、完整 ref、精确标题或标题关键词）。
 
 展示条目信息，**确认后**执行删除。有执行历史时，确认后传 `force=true`；默认拒绝删除历史。
 
@@ -219,8 +228,8 @@ managed Todo 使用执行闭环的本地 `close` 或带 `completion` 的 `todo_d
 
 ## compact
 
-调用 `todo_compact`，参数：
-- `repo`
+调用 `todo_maintain`，参数：
+- `repo`、`action=compact`
 - `before`（日期）或 `keep`（条数），二选一
 - `force`：删除含执行历史的归档时必须显式传 `true`，且需要先确认
 

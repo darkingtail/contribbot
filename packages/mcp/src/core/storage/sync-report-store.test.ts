@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { repositoryDigest, type RepositoryRef } from '../utils/repository-ref.js'
-import { SyncReportStore } from './sync-report-store.js'
+import { repositoryDigest, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { SyncReportStore } from 'contribbot-core'
 
 const first: RepositoryRef = { platform: 'gitlab', instance: 'https://one.example.com/gitlab', path: 'team/ui' }
 const second: RepositoryRef = { ...first, instance: 'https://two.example.com/gitlab' }

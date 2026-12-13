@@ -1,7 +1,7 @@
 import { projectList } from './project-list.js'
 import { getOrInitConfig, renderRepoConfig } from './repo-config-tool.js'
 import { trackingStatus, type RepoConfigData } from '../../storage/repo-config.js'
-import { repositoryDisplay, type RepositoryInput, type RepositoryRef } from '../../utils/repository-ref.js'
+import { repositoryDisplay, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { TodoStore, currentTodoExecution } from '../../storage/todo-store.js'
 
 function renderTodoRecovery(directory: string): string[] {
@@ -78,7 +78,7 @@ export async function projectInitResult(repo: RepositoryInput): Promise<ProjectI
     '## Available Next Steps',
     ...(archived ? [
       '**This project is archived. Initialization does not reactivate it.**',
-      '- Use project_restore with this full repository identity only when the user wants to resume maintenance.',
+      '- Use project_lifecycle(action=restore) with this full repository identity only when the user wants to resume maintenance.',
     ] : []),
     '- Use project_dashboard / todo_list with this full repository identity.',
     ...(archived ? [] : ['- A read-only patrol requires explicit separate invocation and supported platform.']),

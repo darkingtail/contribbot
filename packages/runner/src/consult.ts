@@ -3,11 +3,11 @@ import { recoverConsultTurn } from 'contribbot-core'
 import type { ConsultStore } from 'contribbot-core'
 import { runConsultTurn as runOrchestratedTurn } from './orchestration.js'
 import type { ConsultRunnerDependencies } from './orchestration.js'
-import { nativeConsultRuntime } from './runtime.js'
+import { defaultConsultRuntime } from './runtime.js'
 
 export const defaultConsultRunnerDependencies: ConsultRunnerDependencies = {
   describeSupervisor: describeProcessAsync,
-  runtime: nativeConsultRuntime,
+  runtime: defaultConsultRuntime,
 }
 
 export function runConsultTurn(

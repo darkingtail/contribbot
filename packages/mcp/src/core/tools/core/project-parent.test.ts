@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ghApi } from '../../clients/github.js'
 import { RepoConfig, type ParentConfig } from '../../storage/repo-config.js'
-import { projectDirectory, type RepositoryRef } from '../../utils/repository-ref.js'
+import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { refreshParentRelation } from './project-parent.js'
 
 vi.mock('../../clients/github.js', () => ({ ghApi: vi.fn() }))
