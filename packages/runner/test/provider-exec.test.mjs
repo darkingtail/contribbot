@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -140,7 +140,8 @@ test('advisor without a schema returns text; the prompt reaches the agent unchan
 
 test('worker: edits land in --cwd only; writes elsewhere are refused by the OS sandbox', { skip: !bwrapUsable && 'needs bubblewrap' }, async t => {
   const { root } = home(t, bwrapSrt)
-  const worktree = mkdtempSync(join(tmpdir(), 'cb-worktree-'))
+  // Resolved: the agent reports its real cwd, and on macOS the temporary folder sits behind a link.
+  const worktree = realpathSync(mkdtempSync(join(tmpdir(), 'cb-worktree-')))
   const outsideDirectory = mkdtempSync(join(tmpdir(), 'cb-outside-'))
   t.after(() => { rmSync(worktree, { recursive: true, force: true }); rmSync(outsideDirectory, { recursive: true, force: true }) })
   const outside = join(outsideDirectory, 'target.txt')
@@ -165,4 +166,26 @@ test('a turn past its timeout is cancelled and reported as timed out', { skip: !
   assert.equal(result.code, 1)
   assert.equal(result.json.outcome, 'timed_out')
   assert.equal(result.json.unresolved.length, 1)
+})
+
+test('inspect: analyst qualifies only when the caller names an output schema, as exec does', { skip: !bwrapUsable && 'needs bubblewrap' }, async t => {
+  const { root, schemaFile } = home(t, bwrapSrt)
+  const inspect = args => spawnSync(process.execPath, [cli, 'provider', 'inspect', '--role', 'analyst', ...args], {
+    cwd: repository, env: { PATH: process.env.PATH, HOME: root }, encoding: 'utf8', windowsHide: true,
+  })
+  const bare = inspect([])
+  assert.equal(bare.status, 1, bare.stdout + bare.stderr)
+  assert.equal(JSON.parse(bare.stdout).error.code, 'role_unsatisfied')
+  assert.match(JSON.parse(bare.stdout).role_check.missing.join(' '), /output: needs structured_validated, found text/)
+
+  const schemaed = inspect(['--output-schema', schemaFile])
+  assert.equal(schemaed.status, 0, schemaed.stdout + schemaed.stderr)
+  const reply = JSON.parse(schemaed.stdout)
+  assert.equal(reply.role_check.satisfied, true)
+  assert.equal(reply.binding.capabilities.find(item => item.name === 'output').value, 'structured_validated')
+
+  writeFileSync(join(root, 'bad.json'), 'not json')
+  const bad = inspect(['--output-schema', join(root, 'bad.json')])
+  assert.equal(bad.status, 2)
+  assert.equal(JSON.parse(bad.stdout).error.code, 'usage')
 })

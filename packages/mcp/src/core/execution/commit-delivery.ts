@@ -7,6 +7,7 @@ import { captureCandidate, readCandidateFile } from './candidate.js'
 import type { Candidate, CandidateFile } from './candidate.js'
 import { attributeFingerprints, attributeTarget, captureAttributeSources, quoteGitPath } from './git-attributes.js'
 import type { AttributeSource } from './git-attributes.js'
+import { readOnlyGitOptions } from './git-options.js'
 
 const attributes = ['text', 'eol', 'crlf', 'ident', 'working-tree-encoding', 'filter'] as const
 type Attributes = Record<typeof attributes[number], string>
@@ -36,8 +37,7 @@ function environment(): NodeJS.ProcessEnv {
 
 function git(root: string, args: string[], input?: string, env = environment(), absentConfig = false): string {
   const result = spawnSync(process.platform === 'win32' ? 'git.exe' : 'git', [
-    '--no-optional-locks', '--no-lazy-fetch', '--no-replace-objects',
-    '-c', 'core.fsmonitor=false', ...args,
+    ...readOnlyGitOptions(), ...args,
   ], { cwd: root, env, input, windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] })
   if (absentConfig && result.status === 1 && !result.error && !result.stderr?.length) return ''
   if (result.error || result.status !== 0 || result.signal || result.stderr?.length || !result.stdout) {

@@ -1,5 +1,5 @@
 import { inspectProfile, prepareProfileRun, verifyProfileBinding } from 'contribbot-agent-runtime'
-import type { ProfileContext, ProfileInspection, ProfileSpec, ProviderBindingDescriptor } from 'contribbot-agent-runtime'
+import type { OutputHandling, ProfileContext, ProfileInspection, ProfileSpec, ProviderBindingDescriptor } from 'contribbot-agent-runtime'
 import { DEFAULT_DENY_READ, checkRole, readProvidersConfig, selectProfile } from 'contribbot-core'
 import { projectDataRoot } from 'contribbot-core/repository/ref'
 import type { ProviderRole, ProvidersConfig, RoleCheck } from 'contribbot-core'
@@ -29,6 +29,7 @@ export function providerSelection(role: ProviderRole, profileId: string | undefi
       sandbox: {
         engine: config.sandbox.engine, executable: config.sandbox.executable, network_allow: config.sandbox.network_allow,
         deny_read: [...new Set([...DEFAULT_DENY_READ, ...config.sandbox.deny_read])],
+        ...(config.sandbox.allow_local_ports ? { allow_local_ports: true } : {}),
       },
       data_root: dataRoot, role,
       ...(options.workspace ? { workspace: options.workspace } : {}),
@@ -48,9 +49,13 @@ export class RoleUnsatisfiedError extends Error {
 }
 
 /** Inspect a profile for a role and refuse, with the missing evidence named, when it does not qualify. */
-export async function inspectForRole(role: ProviderRole, profileId: string | undefined, options: { dataRoot?: string, model?: string } = {}) {
+/**
+ * `output` says how the caller will treat replies: `structured_validated` only when it checks them
+ * against a schema (as `provider exec --output-schema` and Patrol do), which the analyst role needs.
+ */
+export async function inspectForRole(role: ProviderRole, profileId: string | undefined, options: { dataRoot?: string, model?: string, output?: OutputHandling } = {}) {
   const selection = providerSelection(role, profileId, options)
-  const inspection = await inspectProfile(selection.spec, selection.context, options.model)
+  const inspection = await inspectProfile(selection.spec, selection.context, options.model, options.output ? { output: options.output } : undefined)
   const check = checkRole(role, inspection.binding.capabilities)
   if (!check.satisfied) throw new RoleUnsatisfiedError(selection.spec.id, check, inspection)
   return { ...inspection, role_check: check }

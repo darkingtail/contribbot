@@ -7,7 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   acpInitialize, inspectProfile, prepareProfileRun, probeSandboxWrites, profileEnvironment, profilePolicy,
-  refusePermission, runAcpTurn, sandboxedLaunch, srtSettings, verifyProfileBinding,
+  policyDigest, refusePermission, runAcpTurn, sandboxedLaunch, srtSettings, verifyProfileBinding,
 } from '../dist/index.js'
 
 // Provider layer P1 (design §3, §7, §11): ACP client, srt launcher and write probe, with fakes only.
@@ -46,6 +46,26 @@ test('srt launch always separates its own options from the agent command', t => 
   assert.ok(launch.directory.length < 60, launch.directory)
   assert.deepEqual(JSON.parse(readFileSync(launch.settings_path, 'utf8')), srtSettings(policy))
   assert.deepEqual(srtSettings(policy).network.allowedDomains, ['a.example', 'b.example'])
+})
+
+test('local ports open only when the sandbox setting asks, and the old policy digest is unchanged', t => {
+  const ctx = context(t, openSrt)
+  const closed = profilePolicy(profile(), ctx)
+  assert.equal('allowLocalBinding' in srtSettings(closed).network, false)
+  const open = profilePolicy(profile(), { ...ctx, sandbox: { ...ctx.sandbox, allow_local_ports: true } })
+  assert.equal(srtSettings(open).network.allowLocalBinding, true)
+  assert.notEqual(policyDigest(open), policyDigest(closed))
+})
+
+test('a missing writable_state path is refused before anything runs, with the path named', async t => {
+  const ctx = context(t, openSrt)
+  const missing = join(ctx.data_root, 'no-such-agent-state')
+  await assert.rejects(inspectProfile(profile({ writable_state: [missing] }), ctx), error => {
+    assert.match(error.message, /writable_state .*no-such-agent-state does not exist/)
+    assert.match(error.message, /No model call was made/)
+    return true
+  })
+  assert.equal(existsSync(missing), false, 'contribbot must not guess and create an agent-owned path')
 })
 
 test('profile environment passes only system and declared variables, plus a dedicated state directory', t => {

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -17,7 +17,8 @@ class ConsultStore extends BaseConsultStore {
 }
 
 let directory: string
-beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'consult-store-')) })
+// Resolved: grants must name the canonical workspace, and on macOS the temporary folder sits behind a link.
+beforeEach(() => { directory = realpathSync(mkdtempSync(join(tmpdir(), 'consult-store-'))) })
 afterEach(() => {
   vi.restoreAllMocks()
   rmSync(directory, { recursive: true, force: true })

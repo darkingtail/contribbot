@@ -5,6 +5,7 @@ import type { BigIntStats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { CandidateReference } from 'contribbot-core/execution/contracts'
+import { readOnlyGitOptions } from './git-options.js'
 
 export interface CandidateFile {
   path: string
@@ -61,7 +62,7 @@ function git(root: string, args: string[], absentConfig = false): string {
     GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0',
   }
   const result = spawnSync(process.platform === 'win32' ? 'git.exe' : 'git', [
-    '--no-optional-locks', '--no-lazy-fetch', '--no-replace-objects', '-c', 'core.fsmonitor=false', ...args,
+    ...readOnlyGitOptions(), ...args,
   ], { cwd: root, env, windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
   if (absentConfig && result.status === 1 && !result.error && !result.signal && !result.stderr?.length) return ''
   // ls-files may emit incomplete sparse-index output and errors with status zero.

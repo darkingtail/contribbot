@@ -12,7 +12,9 @@ import { resolve as resolveSourceImport } from './source-condition.mjs'
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contribbot-exec-dev-'))
+  // Resolved: on macOS the temp folder sits under the /var -> /private/var link, and processes report
+  // their resolved cwd.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'contribbot-exec-dev-')))
   const repo = path.join(root, 'source checkout')
   const home = path.join(root, 'home')
   const cwd = path.join(root, '\u6d4b\u8bd5 target repo')
@@ -81,7 +83,7 @@ function fixture(t) {
       try { if (fs.lstatSync(link).isSymbolicLink()) fs.unlinkSync(link) }
       catch (error) { if (error.code !== 'ENOENT') throw error }
     }
-    const relative = path.relative(os.tmpdir(), root)
+    const relative = path.relative(fs.realpathSync(os.tmpdir()), root)
     assert.ok(relative.startsWith('contribbot-exec-dev-') && !relative.includes(path.sep))
     fs.rmSync(root, { recursive: true, force: true })
   })

@@ -9,6 +9,10 @@ import { observeCommitDelivery } from './commit-delivery.js'
 import { runLocalCommand } from './local.js'
 import { planDigest } from 'contribbot-core/execution/workflow'
 import { fixtureProjectDirectory, fixtureRepository, saveFixtureProjectConfig } from './__fixtures__/repository.js'
+import { requireAttributeSourceGit } from './git-options.js'
+
+// Comparing converted content needs Git 2.42+ (`git var GIT_ATTR_*`); Apple Git 2.39 refuses it on purpose.
+const attributeGit = (() => { try { requireAttributeSourceGit(); return true } catch { return false } })()
 
 const plan = () => ({
   goal: 'Commit the accepted source', completion_scope: 'task', remaining_scope: [], non_goals: [], scope: ['src'], risk: 'normal',
@@ -161,7 +165,8 @@ describe('actual local commit delivery', () => {
     expect(record).toContain('commit: src')
   }, 30_000)
 
-  it.each(['unstaged', 'staged', 'untracked', 'deleted', 'staged-only', 'mode', 'assume-unchanged'])(
+  it.each(['unstaged', 'staged', 'untracked', 'deleted', 'staged-only', 'mode', 'assume-unchanged']
+    .filter(kind => attributeGit || !['unstaged', 'assume-unchanged'].includes(kind)))(
     'does not call %s scoped content committed merely because a content report passed', async kind => {
       initialize()
       if (kind === 'untracked') writeFileSync(join(workspace, 'src/new.txt'), 'Not committed')
@@ -185,7 +190,7 @@ describe('actual local commit delivery', () => {
     }, 30_000,
   )
 
-  it.each(['sha1', 'sha256'] as const)('supports ordinary CRLF checkout with %s object identities', async format => {
+  it.skipIf(!attributeGit).each(['sha1', 'sha256'] as const)('supports ordinary CRLF checkout with %s object identities', async format => {
     initialize({ crlf: true, content: Buffer.from('accepted\r\n'), format })
     await prepare()
     expect((await local('inspect')).readiness).toMatchObject({
@@ -193,7 +198,15 @@ describe('actual local commit delivery', () => {
     })
   }, 30_000)
 
-  it('uses builtin attributes for UTF-16LE/EOL conversion without copying the source configuration', async () => {
+  it.runIf(!attributeGit)('on Git older than 2.42 converted content is not observed, and the reason says so', async () => {
+    initialize({ crlf: true, content: Buffer.from('accepted\r\n') })
+    await prepare()
+    expect((await local('inspect')).readiness).toMatchObject({
+      ready: false, deliveries: [{ endpoint: 'not_observed', note: expect.stringMatching(/Git 2\.42 or newer/) }],
+    })
+  }, 30_000)
+
+  it.skipIf(!attributeGit)('uses builtin attributes for UTF-16LE/EOL conversion without copying the source configuration', async () => {
     initialize({
       attributes: 'src/*.txt text working-tree-encoding=UTF-16LE eol=lf\n',
       content: Buffer.from('accepted\r\n', 'utf16le'),
@@ -247,7 +260,7 @@ describe('actual local commit delivery', () => {
     expect(store.listArchived()).toEqual([])
   }, 30_000)
 
-  it('does not interpret literal file names as Git pathspec patterns', async () => {
+  it.skipIf(!attributeGit)('does not interpret literal file names as Git pathspec patterns', async () => {
     initialize({ crlf: true })
     writeFileSync(join(workspace, 'src/[literal].txt'), 'value\r\n')
     git('add', '--', 'src')
@@ -256,7 +269,7 @@ describe('actual local commit delivery', () => {
     expect((await local('inspect')).readiness).toMatchObject({ ready: true })
   }, 30_000)
 
-  it('does not confuse text=auto with unspecified when autocrlf is disabled', async () => {
+  it.skipIf(!attributeGit)('does not confuse text=auto with unspecified when autocrlf is disabled', async () => {
     initialize({ attributes: 'src/*.txt text=auto\n', content: Buffer.from('accepted\r\n') })
     await prepare()
     expect((await local('inspect')).readiness).toMatchObject({
@@ -273,7 +286,7 @@ describe('actual local commit delivery', () => {
     })
   }, 30_000)
 
-  it('observes effective info attributes and builtin ident conversion', async () => {
+  it.skipIf(!attributeGit)('observes effective info attributes and builtin ident conversion', async () => {
     initialize({ attributes: 'src/*.txt ident\n', content: Buffer.from('$Id$\n') })
     const blob = git('rev-parse', 'HEAD:src/main.txt')
     mkdirSync(join(workspace, '.git/info'), { recursive: true })
@@ -330,7 +343,7 @@ describe('actual local commit delivery', () => {
     await expect(local('inspect')).rejects.toThrow(/Candidate changed during commit delivery/)
   }, 30_000)
 
-  it('does not turn an optional missing commit endpoint into a completion requirement', async () => {
+  it.skipIf(!attributeGit)('does not turn an optional missing commit endpoint into a completion requirement', async () => {
     initialize()
     writeFileSync(join(workspace, 'src/main.txt'), 'Optional uncommitted contents\n')
     const input = plan()

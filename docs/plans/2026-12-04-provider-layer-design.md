@@ -399,3 +399,9 @@ npm 包只装在会话临时目录，没有全局安装。试用脚本是临时�
 | worker 的会话模式 | `acceptEdits`（Claude 桥接）和 `autoEdit`（Gemini）是按公开资料猜的模式名，没有真实验证；没有匹配模式时 Agent 每次改文件都会请求权限并被拒绝 | 实测后按真实模式名调整 `ROLE_MODES` |
 | worker 跑命令 | 终端和权限请求一律拒绝，worker 只能改文件；验证命令由 Python 在沙箱外跑 | 如需让 worker 自己跑测试，要先定沙箱内允许什么 |
 
+## 16. 补充（2026-12-12，未提交）
+
+| 项 | 内容 | 备注 |
+| --- | --- | --- |
+| `provider inspect --role analyst` 永远不满足 | analyst 要求 `output: structured_validated`，这只在调用方按 schema 校验回复时成立（`provider exec --output-schema`、Patrol）。`inspect` 原来没有办法表达这一点，所以对任何 profile 都报 `role_unsatisfied`。在 Mac 上做 P2 检查时会被误导 | `inspect` 加 `--output-schema <file>`，和 `exec` 同一个参数、同样校验文件；给了就按 `structured_validated` 检查。runner 加 1 个测试（不给 schema 不满足、给了满足、坏文件返回 usage） |
+| `pnpm verify:local` | 一条命令跑完要在你机器上做的检查，写一份报告，见 `docs/development/local-dev-runtime.md`「本机验证」 | 用假 Agent + bubblewrap 假 srt 在 Linux 上跑通：两个 profile 三个角色都满足；`--real-calls` 时一个 profile 的 Consult smoke 通过，另一个因测试配置没放行回复变量而失败，报告如实标出 |

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { projectDirectory } from 'contribbot-core/repository/ref'
-import { stringify } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { consultDecide, consultPrepare, consultRead, consultRequest, consultStatus, createConsultStore } from '../dist/index.js'
 
 const execute = promisify(execFile)
@@ -27,6 +27,14 @@ mkdirSync(join(home, '.contribbot', 'agents'), { recursive: true })
 cpSync(join(originalRoot, 'providers.yaml'), join(home, '.contribbot', 'providers.yaml'))
 if (existsSync(join(originalRoot, 'agents', profile))) {
   cpSync(join(originalRoot, 'agents', profile), join(home, '.contribbot', 'agents', profile), { recursive: true })
+}
+// Declared writable_state directories (e.g. ~/.codex) must exist; the sandbox cannot let the agent
+// create them. Mirror each existing directory as an empty one: nothing from the real one is copied.
+const declared = parse(readFileSync(join(originalRoot, 'providers.yaml'), 'utf8'))?.profiles?.[profile]?.writable_state ?? []
+for (const entry of declared) {
+  if (typeof entry !== 'string' || !entry.startsWith('~/')) continue
+  const original = join(originalHome, entry.slice(2))
+  if (existsSync(original) && statSync(original).isDirectory()) mkdirSync(join(home, entry.slice(2)), { recursive: true })
 }
 process.env.HOME = home
 process.env.USERPROFILE = home

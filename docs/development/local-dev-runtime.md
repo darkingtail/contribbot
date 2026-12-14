@@ -439,6 +439,28 @@ curl -H "Authorization: Bearer $(node -p "require(require('os').homedir()+'/.con
 | 页面上的写操作 | 项目 Todos 页：新建、归档（先预览再勾选确认）；Todo 页：改状态、加笔记、带理由取消；Upstream 页：跳过某条 daily commit；Knowledge 页：展开看待审提案，应用或带理由驳回 | 领取、建 issue、提 PR、评论等要连 GitHub 的操作只提示去 Agent 里做 |
 | 安全 | 页面只允许同源脚本、样式和请求（CSP），不允许被嵌入框架；存储的 Markdown 一律按纯文本显示 | 以后嵌入 Orca 面板（S6）时再放开 `frame-ancestors` |
 
+## 本机验证（`pnpm verify:local`，2026-12-12）
+
+在要验收的机器上（1.0 两周试用定在 macOS）跑一次，结果写成一份报告：`docs/progress/verify-<本地日期>-<时分>.md`（不进 git）。
+
+前提：在 `contribbot/` 目录里运行（不是上一级）；Node ≥ 22.18（`app-server`、`runner` 的要求，根 `package.json` 的 `engines` 也写了）；pnpm 由根 `package.json` 的 `packageManager` 固定为 10.34.9，`corepack enable` 后自动用这个版本（老版本 corepack 取最新 pnpm 会因为新版打包方式变了而启动失败，2026-12-13 在 Debian 的 corepack 0.24 上遇到过）；Python 部分要 `uv`。报告会把低于 22.18 的 Node 标成失败。
+
+```bash
+pnpm verify:local                 # 环境 + 退出条件 6 的自动化检查 + 每个 profile × 角色的 provider inspect
+pnpm verify:local --skip-checks   # 只看环境和 Provider
+pnpm verify:local --real-calls    # 另外对每个满足 advisor 的 profile 做一次 Consult smoke（真实模型调用，合成数据）
+```
+
+| 部分 | 做什么 | 备注 |
+| --- | --- | --- |
+| 环境 | 记录系统、node、pnpm、uv、srt 版本，git 提交、分支、未提交文件数 | srt 没装会标出来 |
+| 自动化检查 | `pnpm typecheck`、`pnpm test`、`pnpm agent:test`、`pnpm test:execution-smoke` | 退出条件 6 |
+| 旧配置 | `~/.contribbot/agent.json` 里还写着 `"backend": "codex"` 就算失败 | 改成 `"provider"` |
+| Provider | `providers.yaml` 里每个 profile 对 advisor、analyst、worker 各跑一次 `provider inspect`；统计每个角色有几个 profile 满足 | 退出条件 2 要两个**不同的 Agent**；两个 profile 可能包的是同一个 Agent，报告提醒你确认 |
+| 手动项 | 列出每个 analyst profile 的 patrol 命令、每个 worker profile 的 remediate 命令 | 会动真实仓库或 GitHub，脚本不替你跑 |
+
+只读：不提交、不推送、不改配置。失败项让命令以非零退出。
+
 ## 验证与限制
 
 - 基础功能此前验证：MCP 测试 127 个、Agent 测试 30 个通过，MCP 构建通过。

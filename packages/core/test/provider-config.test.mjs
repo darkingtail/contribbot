@@ -41,6 +41,9 @@ test('rejects unsafe or ambiguous configuration with the field named', () => {
     [{ ...config, profiles: { first: { ...config.profiles.first, adapter: 'shell' } } }, /Adapter/],
     [{ ...config, profiles: { first: { ...config.profiles.first, writable_state: ['relative/dir'] } } }, /writable_state/],
     [{ ...config, sandbox: { ...config.sandbox, network_allow: ['https://api.example.com'] } }, /domain/],
+    // A bare IP would open every port; IP literals need exactly one port.
+    ...['127.0.0.1', '127.0.0.1:0', '127.0.0.1:65536', '256.0.0.1:80', 'localhost:80', '[::1]:80'].map(entry =>
+      [{ ...config, sandbox: { ...config.sandbox, network_allow: [entry] } }, /IPv4 address with a port/]),
     [{ ...config, roles: { worker: 'missing' } }, /unknown profile missing/],
     [{ ...config, extra: true }, /Unrecognized key/],
   ]
@@ -119,4 +122,11 @@ test('core source names no agent', () => {
   const files = readdirSync(root, { recursive: true }).filter(name => String(name).endsWith('.ts'))
   const named = files.filter(name => /['"](?:claude|codex|gemini)['"]/i.test(readFileSync(join(root, String(name)), 'utf8')))
   assert.deepEqual(named, [])
+})
+
+test('a local BYOK proxy can be allow-listed by address and port', () => {
+  const parsed = parseProvidersConfig(stringify({
+    ...config, sandbox: { ...config.sandbox, network_allow: ['api.example.com', '127.0.0.1:15721'] },
+  }))
+  assert.deepEqual(parsed.sandbox.network_allow, ['api.example.com', '127.0.0.1:15721'])
 })

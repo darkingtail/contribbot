@@ -36,7 +36,7 @@ try {
     console.log(JSON.stringify({ schema_version: 1, kind: 'contribbot-runner', commands }))
   }
   else if (positionals.length !== 2 || !commands.includes(`${area} ${action}`)) {
-    throw new Error('Usage: contribbot-run --schema | provider inspect [--profile <id>] [--role advisor|analyst|worker] [--model <id>] [--data-root <path>] | provider exec --role advisor|analyst|worker [--profile <id>] [--model <id>] [--data-root <path>] [--output-schema <file>] [--cwd <worktree>] [--timeout <seconds>] < prompt (analyst requires --output-schema, worker requires --cwd) | consult start|recover|observe|reconcile --directory <path> --discussion <id> --turn <id>. Observe requires --expected-revision; reconcile requires --request <JSON file>.')
+    throw new Error('Usage: contribbot-run --schema | provider inspect [--profile <id>] [--role advisor|analyst|worker] [--model <id>] [--data-root <path>] [--output-schema <file>] (analyst needs --output-schema) | provider exec --role advisor|analyst|worker [--profile <id>] [--model <id>] [--data-root <path>] [--output-schema <file>] [--cwd <worktree>] [--timeout <seconds>] < prompt (analyst requires --output-schema, worker requires --cwd) | consult start|recover|observe|reconcile --directory <path> --discussion <id> --turn <id>. Observe requires --expected-revision; reconcile requires --request <JSON file>.')
   }
   else if (area === 'provider' && action === 'exec') {
     optionsFor(['profile', 'role', 'model', 'data-root', 'cwd', 'output-schema', 'timeout'])
@@ -74,20 +74,29 @@ try {
     }
   }
   else if (area === 'provider') {
-    optionsFor(['profile', 'role', 'model', 'data-root'])
+    optionsFor(['profile', 'role', 'model', 'data-root', 'output-schema'])
     const role = values.role ?? 'advisor'
     if (!PROVIDER_ROLES.includes(role as ProviderRole)) throw new Error(`Unknown role ${role}. Use advisor, analyst or worker.`)
     try {
+      // A schema means the caller validates replies, as exec does with the same flag (analyst needs it).
+      if (values['output-schema']) readOutputSchema(values['output-schema'])
       const result = await inspectForRole(role as ProviderRole, values.profile, {
         ...(values['data-root'] ? { dataRoot: values['data-root'] } : {}), ...(values.model ? { model: values.model } : {}),
+        ...(values['output-schema'] ? { output: 'structured_validated' as const } : {}),
       })
       console.log(JSON.stringify({ schema_version: 1, binding: result.binding, probe: result.probe, role_check: result.role_check }))
     }
     catch (error) {
-      if (!(error instanceof RoleUnsatisfiedError)) throw error
-      console.log(JSON.stringify({ schema_version: 1, error: { code: 'role_unsatisfied', message: error.message },
-        role_check: error.check, probe: error.inspection?.probe ?? null }))
-      process.exitCode = 1
+      if (error instanceof ExecUsageError) {
+        console.log(JSON.stringify({ schema_version: 1, error: { code: 'usage', message: error.message } }))
+        process.exitCode = 2
+      }
+      else if (error instanceof RoleUnsatisfiedError) {
+        console.log(JSON.stringify({ schema_version: 1, error: { code: 'role_unsatisfied', message: error.message },
+          role_check: error.check, probe: error.inspection?.probe ?? null }))
+        process.exitCode = 1
+      }
+      else throw error
     }
   }
   else {

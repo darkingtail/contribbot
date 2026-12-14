@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { createReadStream, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -119,6 +119,7 @@ export function profilePolicy(profile: ProfileSpec, context: ProfileContext): Sa
     allow_write: [...new Set(allow)],
     deny_read: [...new Set(context.sandbox.deny_read.map(path => expandHome(path, home)))],
     allowed_domains: [...new Set([...context.sandbox.network_allow, ...profile.network_allow])],
+    ...(context.sandbox.allow_local_ports ? { allow_local_ports: true } : {}),
   }
 }
 
@@ -148,7 +149,8 @@ export function profileDisclosure(input: {
     `Requested model: ${input.model ?? 'agent default (not independently verified)'}.`,
     `Role: ${input.role}. The agent runs inside the srt OS sandbox (SHA-256 ${input.sandbox_digest}); policy SHA-256: ${input.policy_digest}.`,
     `Writable: ${policy.allow_write.length ? policy.allow_write.join(', ') : 'nothing'}. Everything else is read-only for the agent and its child processes.`,
-    `Network: only ${policy.allowed_domains.length ? policy.allowed_domains.join(', ') : 'no domains'} through the sandbox proxy.`,
+    `Network: only ${policy.allowed_domains.length ? policy.allowed_domains.join(', ') : 'no domains'} through the sandbox proxy.`
+      + (policy.allow_local_ports ? ' Also every port on this machine\'s loopback (127.0.0.1), directly and unfiltered, including any local proxy that forwards traffic elsewhere.' : ''),
     `Not readable: ${policy.deny_read.length ? policy.deny_read.join(', ') : 'no paths'}. Other files this OS account can read remain readable.`,
     'The agent may send what it reads to its remote model service. Selected packets are not a confidentiality boundary.',
     'Permission, file and terminal requests from the agent are refused by contribbot.',
@@ -198,15 +200,25 @@ function capabilities(context: ProfileContext, probe: WriteProbe, policyDigestVa
       name: 'write_boundary', evidence: 'probed', digest: probe.digest,
       value: probe.verified ? (worker ? 'workspace_write' : 'os_sandbox_readonly') : 'unconfined',
     },
-    { name: 'network', value: 'model_api_only', evidence: 'declared', digest: policyDigestValue },
+    { name: 'network', value: context.sandbox.allow_local_ports ? 'model_api_and_local_ports' : 'model_api_only', evidence: 'declared', digest: policyDigestValue },
     { name: 'output', value: output, evidence: 'declared', digest: policyDigestValue },
     { name: 'workspace', value: worker ? 'cwd' : 'none', evidence: 'declared', digest: policyDigestValue },
   ]
 }
 
 /** Prepare the per-profile state directory so the sandbox can bind it. */
+/**
+ * The profile's own state directory is created here. Declared `writable_state` paths are not: they
+ * may be files or directories the agent owns, so guessing the kind could break the agent. A missing
+ * one is refused up front, because the macOS sandbox does not let the agent create it either and the
+ * agent would fail later with an unexplained "Operation not permitted".
+ */
 function ensureState(profile: ProfileSpec, context: ProfileContext) {
   if (profile.state_env) mkdirSync(profileStateDirectory(context.data_root, profile.id), { recursive: true, mode: 0o700 })
+  const missing = profile.writable_state.map(path => expandHome(path, context.home)).filter(path => !existsSync(path))
+  if (missing.length) {
+    throw new Error(`Provider unavailable: writable_state ${missing.join(', ')} does not exist. The sandbox cannot let the agent create it; run the agent once outside contribbot (or create it yourself) and retry. No model call was made.`)
+  }
 }
 
 /**

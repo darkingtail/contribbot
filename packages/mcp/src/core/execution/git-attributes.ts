@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import type { BigIntStats } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Candidate } from './candidate.js'
+import { requireAttributeSourceGit } from './git-options.js'
 
 export interface AttributeSource {
   role: 'system' | 'global' | 'info' | 'worktree'
@@ -82,6 +83,7 @@ export function captureAttributeSources(candidate: Candidate, paths: string[], g
     if ((bytes?.length ?? 0) > maxFile || total > maxTotal) throw new Error('Git attribute metadata byte limit exceeded.')
     sources.push({ role, path, origin, bytes })
   }
+  requireAttributeSourceGit()
   for (const [role, variable] of [['system', 'GIT_ATTR_SYSTEM'], ['global', 'GIT_ATTR_GLOBAL']] as const) {
     const path = line(['var', variable])
     if (!path) throw new Error('Git does not expose an effective attribute source path.')

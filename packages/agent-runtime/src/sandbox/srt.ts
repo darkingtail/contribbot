@@ -13,6 +13,8 @@ export interface SandboxSpec {
   executable: string
   network_allow: readonly string[]
   deny_read: readonly string[]
+  /** srt `allowLocalBinding`: every loopback port, directly. Off unless the user's providers.yaml sets it. */
+  allow_local_ports?: boolean
 }
 
 export interface SandboxPolicy {
@@ -20,12 +22,17 @@ export interface SandboxPolicy {
   allow_write: string[]
   deny_read: string[]
   allowed_domains: string[]
+  allow_local_ports?: boolean
 }
 
 /** srt settings file content. Stable key order: its digest binds disclosure and authorization. */
 export function srtSettings(policy: SandboxPolicy) {
   return {
-    network: { allowedDomains: [...policy.allowed_domains].sort(), deniedDomains: [] as string[] },
+    // The key is left out when off, so the digests of existing policies (and grants bound to them) stay valid.
+    network: {
+      allowedDomains: [...policy.allowed_domains].sort(), deniedDomains: [] as string[],
+      ...(policy.allow_local_ports ? { allowLocalBinding: true } : {}),
+    },
     filesystem: { denyRead: [...policy.deny_read].sort(), allowWrite: [...policy.allow_write].sort(), denyWrite: [] as string[] },
   }
 }

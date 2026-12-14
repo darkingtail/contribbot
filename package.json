@@ -4,6 +4,10 @@
   "private": true,
   "description": "Open source collaboration assistant — skills + MCP tools",
   "license": "MIT",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "deps:install": "pnpm install && uv sync --project packages/agent --group dev",
     "build": "pnpm -r build",
@@ -14,12 +18,14 @@
     "dev:check": "node scripts/dev-setup.mjs --check",
     "data:reset": "node scripts/data-reset.mjs",
     "test:data-reset": "node --test scripts/data-reset.test.mjs",
+    "test:verify-local": "node --test scripts/verify-local.test.mjs",
+    "verify:local": "node scripts/verify-local.mjs",
     "test:dev-setup": "node --test scripts/dev-setup.test.mjs scripts/dev-exec.test.mjs",
     "test:execution-smoke": "pnpm --filter contribbot-mcp test:execution-smoke",
     "test:dev-exec-smoke": "node packages/mcp/scripts/execution-smoke.mjs --source-skill",
     "app": "pnpm --filter contribbot-app-server dev serve",
     "test:boundaries": "node --test scripts/package-boundaries.test.mjs",
-    "test": "pnpm test:boundaries && pnpm test:dev-setup && pnpm test:data-reset && pnpm -r --workspace-concurrency=1 test",
+    "test": "pnpm test:boundaries && pnpm test:dev-setup && pnpm test:data-reset && pnpm test:verify-local && pnpm -r --workspace-concurrency=1 test",
     "agent:build": "uv build --project packages/agent",
     "agent:test": "uv run --project packages/agent --group dev pytest",
     "patrol": "uv run --project packages/agent contribbot patrol"

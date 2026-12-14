@@ -20,8 +20,17 @@ export const providerAdapterSchema = z.string().regex(/^(?:acp|native:[a-z0-9][a
   'Adapter must be "acp" or "native:<name>".')
 
 const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)
-const domain = z.string().regex(/^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i,
-  'Network entries are domain names, optionally starting with "*.".')
+const DOMAIN = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i
+/**
+ * An IPv4 literal with one port, e.g. a local BYOK proxy at `127.0.0.1:15721`. srt treats a literal
+ * entry as an explicit choice that opens exactly that address and port (its resolved-address guard
+ * otherwise refuses loopback), so the port is required: a bare IP would open every port.
+ */
+const ADDRESS_PORT = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d):(?:[1-9]\d{0,4})$/
+// A name whose last label is all digits is an IP address in disguise; it goes through ADDRESS_PORT.
+const domain = z.string().refine(value => (DOMAIN.test(value) && /[a-z]/i.test(value.slice(value.lastIndexOf('.') + 1)))
+  || (ADDRESS_PORT.test(value) && Number(value.slice(value.lastIndexOf(':') + 1)) <= 65535),
+'Network entries are domain names (optionally starting with "*.") or an IPv4 address with a port, such as 127.0.0.1:15721.')
 const statePath = z.string().min(1).max(4096).refine(value => isAbsolute(value) || value.startsWith('~/'),
   'writable_state entries must be absolute or start with "~/".')
 
@@ -54,6 +63,12 @@ const sandboxSchema = z.object({
   network_allow: z.array(domain).max(64).default([]),
   /** Paths the agent must not read even though the sandbox allows reads by default. */
   deny_read: z.array(statePath).max(64).default([]),
+  /**
+   * srt `allowLocalBinding`: the agent may connect to every port on this machine's loopback, directly,
+   * not through the filtering proxy. Needed for a local BYOK proxy (such as cc-switch) that only
+   * accepts requests addressed to 127.0.0.1. Off by default; only the user's own providers.yaml sets it.
+   */
+  allow_local_ports: z.boolean().default(false),
 }).strict()
 
 export const providersConfigSchema = z.object({
@@ -125,7 +140,7 @@ export function selectProfile(config: ProvidersConfig, role: ProviderRole, expli
 // §4 capability model. Values are ordered strongest first; a requirement names the values it accepts.
 export const CAPABILITY_VALUES = {
   write_boundary: ['os_sandbox_readonly', 'client_denied', 'workspace_write', 'unconfined'],
-  network: ['model_api_only', 'unconfined'],
+  network: ['model_api_only', 'model_api_and_local_ports', 'unconfined'],
   output: ['structured_validated', 'text'],
   workspace: ['cwd', 'none'],
 } as const

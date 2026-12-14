@@ -167,7 +167,8 @@ test('backs up copies beside the physical skills root when that root is redirect
   t.after(() => { if (fs.existsSync(root)) fs.unlinkSync(root) })
   f.skill(f.legacy)
   const backups = applySetup(planSetup(f))
-  assert.ok(backups.some(file => file.startsWith(path.join(f.home, 'redirected', 'contribbot-dev-backups'))))
+  // Beside the resolved folder: on macOS the home fixture itself is under the /var -> /private/var link.
+  assert.ok(backups.some(file => file.startsWith(path.join(path.dirname(fs.realpathSync(physical)), 'contribbot-dev-backups'))), backups.join('\n'))
   assert.equal(planSetup(f).changed, false)
 })
 
@@ -528,4 +529,19 @@ test('command line: checkout and hosts are explicit, defaults keep the previous 
     assert.throws(() => parseArguments(argv), /Usage/, argv.join(' '))
   }
   assert.throws(() => planSetup({ hosts: ['cursor'] }), /Unknown host "cursor"/)
+})
+
+// macOS: the temp folder and /tmp sit behind /var -> /private/var. Started through a linked path,
+// the scripts compared an unresolved argv[1] with Node's resolved module URL and silently did nothing.
+test('dev-setup and data-reset still run when started through a symlinked folder', t => {
+  const { spawnSync } = process.getBuiltinModule('node:child_process')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contribbot-linked-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const scripts = path.join(root, 'scripts')
+  fs.symlinkSync(path.dirname(fileURLToPath(import.meta.url)), scripts, process.platform === 'win32' ? 'junction' : 'dir')
+  for (const name of ['dev-setup.mjs', 'data-reset.mjs']) {
+    const result = spawnSync(process.execPath, [path.join(scripts, name), '--not-a-flag'], { encoding: 'utf8', windowsHide: true })
+    assert.equal(result.status, 1, `${name}: ${result.stdout}${result.stderr}`)
+    assert.match(result.stderr, /Usage/, name)
+  }
 })

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { MAX_OUTPUT_BYTES, nativeBindings, pipeTransport } from '../dist/index.js'
 
 function fixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'contribbot transport \u4e2d\u6587 '))
+  // Resolved: the child reports its real cwd, and on macOS the temporary folder sits behind /var -> /private/var.
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'contribbot transport \u4e2d\u6587 ')))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const run = (script, extras = {}, control = { onProcess() {}, shouldTerminate: () => false }) =>
     pipeTransport.run({

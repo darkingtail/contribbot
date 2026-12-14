@@ -127,7 +127,9 @@ export function main(args = process.argv.slice(2)) {
   console.log(`REMOVED: ${plan.target}`)
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node resolves symlinks for the main module, so compare resolved paths: started through a linked
+// folder (macOS /var, /tmp), a plain path.resolve never matches and the script silently did nothing.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { main() }
   catch (error) { console.error(error.message); process.exitCode = 1 }
 }

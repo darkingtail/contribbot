@@ -13,6 +13,10 @@ import { captureCandidate } from './candidate.js'
 import { verifyReadiness } from './verification.js'
 import * as commits from './commit-delivery.js'
 import { fixtureProjectDirectory, fixtureRepository, saveFixtureProjectConfig } from './__fixtures__/repository.js'
+import { requireAttributeSourceGit } from './git-options.js'
+
+// Comparing converted content needs Git 2.42+ (`git var GIT_ATTR_*`); Apple Git 2.39 refuses it on purpose.
+const attributeGit = (() => { try { requireAttributeSourceGit(); return true } catch { return false } })()
 
 const api = vi.hoisted(() => ({
   getPull: vi.fn(), getGitReference: vi.fn(), getGitCommit: vi.fn(), getGitTree: vi.fn(),
@@ -251,7 +255,7 @@ describe('fresh remote readback for the current delivery candidate', () => {
     expect((await local('inspect')).readiness).toMatchObject({ ready: true, deliveries: [{ endpoint: 'present' }] })
   }, 30_000)
 
-  it('does not certify uncommitted scoped content, even if a PR was merged', async () => {
+  it.skipIf(!attributeGit)('does not certify uncommitted scoped content, even if a PR was merged', async () => {
     writeFileSync(join(workspace, 'src/index.txt'), 'uncommitted\n')
     await setup()
     expect((await local('inspect')).readiness).toMatchObject({ ready: false, deliveries: [{ endpoint: 'missing' }] })

@@ -26,6 +26,12 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
+function changes(events: string[]): Array<{ type: string, digest: string, files: string[] }> {
+  const lines = events.join('').split('\n')
+  lines.pop() // A line still being received has no newline yet.
+  return lines.filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+}
+
 function config(repository: RepositoryRef, archived = false) {
   return {
     schema_version: 3, repository,
@@ -497,7 +503,9 @@ describe('change events', () => {
               writeJson(join(directory, 'todos.yaml'), { todos: [] })
             }, 50)
           }
-          if (events.join('').includes('event: project_changed')) {
+          // macOS (FSEvents) may first report files the fixture wrote just before the watch began;
+          // events are only hints, so wait for the one that carries this write.
+          if (changes(events).some(change => change.files.includes('todos.yaml'))) {
             req.destroy()
             resolve()
           }
@@ -509,8 +517,13 @@ describe('change events', () => {
     const started = Date.now()
     await done
     expect(Date.now() - started).toBeLessThan(1500)
-    const data = events.join('').split('\n').find(line => line.startsWith('data: '))!
-    expect(JSON.parse(data.slice(6))).toEqual({ type: 'project_changed', digest: repositoryDigest(alpha), files: ['todos.yaml'] })
+    const all = changes(events)
+    const change = all.find(item => item.files.includes('todos.yaml'))!
+    expect(change.type).toBe('project_changed')
+    expect(change.digest).toBe(repositoryDigest(alpha))
+    for (const change of all) {
+      expect(change.files.filter(file => file.startsWith('.locks') || file.endsWith('.tmp'))).toEqual([])
+    }
   })
 
   it('needs a token for the event stream', async () => {

@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,7 +60,8 @@ describe('physical workspace occupancy across task stores', () => {
   }
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'contribbot-workspace-occupancy-'))
+    // Resolved: registered stores are canonical paths, and on macOS the temporary folder sits behind a link.
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'contribbot-workspace-occupancy-')))
     workspace = join(home, 'workspace')
     mkdirSync(workspace)
     git('init', '--quiet', '--initial-branch=fixture')

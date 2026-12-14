@@ -5,6 +5,10 @@ import { join, relative, resolve, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { captureCandidate } from './candidate.js'
 import { observeCommitDelivery } from './commit-delivery.js'
+import { requireAttributeSourceGit } from './git-options.js'
+
+// Comparing converted content needs Git 2.42+ (`git var GIT_ATTR_*`); Apple Git 2.39 refuses it on purpose.
+const attributeGit = (() => { try { requireAttributeSourceGit(); return true } catch { return false } })()
 
 describe('commit delivery Git safety with actual Git fixtures', () => {
   let home: string
@@ -72,7 +76,7 @@ describe('commit delivery Git safety with actual Git fixtures', () => {
     expect(observeCommitDelivery(captureCandidate(root), ['src']).endpoint).not.toBe('present')
   }, 30_000)
 
-  it.each(['global', 'global-macro', 'global-bom', 'info', 'nested', 'index', 'ignored'])('preserves raw %s attribute semantics during isolated conversion', kind => {
+  it.skipIf(!attributeGit).each(['global', 'global-macro', 'global-bom', 'info', 'nested', 'index', 'ignored'])('preserves raw %s attribute semantics during isolated conversion', kind => {
     if (kind.startsWith('global')) {
       const global = join(home, 'attributes')
       const rules = '[attr]reviewed text eol=lf\n' + (kind === 'global-macro' ? '' : 'src/*.txt reviewed\n')
@@ -109,7 +113,7 @@ describe('commit delivery Git safety with actual Git fixtures', () => {
     expect(observeCommitDelivery(captureCandidate(root), ['src']).endpoint).toBe('present')
   }, 30_000)
 
-  it.each(['assume-unchanged', 'skip-worktree'])('refuses an ambiguous attribute-file index flag: %s', flag => {
+  it.skipIf(!attributeGit).each(['assume-unchanged', 'skip-worktree'])('refuses an ambiguous attribute-file index flag: %s', flag => {
     git('update-index', `--${flag}`, '.gitattributes')
     writeFileSync(join(root, 'src/main.txt'), 'accepted\r\n')
     const observed = observeCommitDelivery(captureCandidate(root), ['src'])
