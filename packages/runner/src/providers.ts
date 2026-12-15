@@ -24,6 +24,7 @@ export function providerSelection(role: ProviderRole, profileId: string | undefi
       writable_state: profile.writable_state, network_allow: profile.network_allow, node_env_proxy: profile.node_env_proxy,
       ...(profile.state_env ? { state_env: profile.state_env } : {}),
       ...(profile.model ? { model: profile.model } : {}),
+      ...(profile.worker_mode ? { worker_mode: profile.worker_mode } : {}),
     },
     context: {
       sandbox: {

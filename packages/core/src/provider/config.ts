@@ -55,7 +55,13 @@ const profileSchema = z.object({
   /** The agent is a Node program that only uses the sandbox proxy when told to. */
   node_env_proxy: z.boolean().default(false),
   model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/).optional(),
-}).strict()
+  /**
+   * ACP only: the session mode used when this profile is the worker, instead of the built-in list. For
+   * an agent whose own sandbox cannot start inside srt (Codex on macOS asks approval for every command
+   * there), name its full-access mode so srt alone bounds the worker. Shown in the disclosure.
+   */
+  worker_mode: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/).optional(),
+}).strict().refine(profile => !profile.worker_mode || profile.adapter === 'acp', 'worker_mode applies only to adapter "acp".')
 
 const sandboxSchema = z.object({
   engine: z.literal('srt'),

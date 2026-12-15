@@ -396,7 +396,7 @@ npm 包只装在会话临时目录，没有全局安装。试用脚本是临时�
 | 删除原生适配器（`native:claude`、`native:codex`）和 `native-oneshot` 协议 | §7 的前提是 claude 和 codex 经 ACP 桥接都通过真实探测和 Consult 回归；本机没有真实 Agent | 你在 Mac 上跑通后再删；删后回归全绿才算 P2 完成 |
 | P2 完成标准：两个不同 profile 各跑通一次 Patrol 分析和一次 Remediate | 需要真实 Agent | 现在只有一个假 profile 的端到端 |
 | 真实 Agent 的 JSON 合规率 | 需要实测 | §7 说的「失败率要在 P2 实测」；失败只报告、不重试 |
-| worker 的会话模式 | `acceptEdits`（Claude 桥接）和 `autoEdit`（Gemini）是按公开资料猜的模式名，没有真实验证；没有匹配模式时 Agent 每次改文件都会请求权限并被拒绝 | 实测后按真实模式名调整 `ROLE_MODES` |
+| worker 的会话模式 | 2026-12-14 在 macOS 实测：claude-agent-acp 0.117.1 有 default/acceptEdits/plan/auto/bypassPermissions（默认 auto），codex-acp 2.14.1 有 read-only/workspace-write/agent/agent-full-access（默认 agent），两者都没有 `dontAsk`。`ROLE_MODES` 已按实测补名字；匹配不到时拒绝这一轮，不沿用 Agent 默认。Codex 自己的命令沙箱在 srt 里起不来，`workspace-write` 下每条命令都要批准（被拒后整轮取消），所以 profile 可用 `worker_mode` 显式指定模式（仅 ACP、仅 worker，写进披露） | `autoEdit`（Gemini）仍未实测 |
 | worker 跑命令 | 终端和权限请求一律拒绝，worker 只能改文件；验证命令由 Python 在沙箱外跑 | 如需让 worker 自己跑测试，要先定沙箱内允许什么 |
 
 ## 16. 补充（2026-12-12，未提交）

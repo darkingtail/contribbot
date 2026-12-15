@@ -2,7 +2,7 @@ export { ACP_PROTOCOL_VERSION, acpInitialize, refusePermission, runAcpTurn } fro
 export type { AcpAgentInfo, AcpTurnOptions } from './acp/client.js'
 export {
   ROLE_MODES, SYSTEM_ENV, executableDigest, inspectProfile, nativeAdapter, prepareProfileRun, profileDisclosure, profileEnvironment,
-  profilePolicy, profileStateDirectory, verifyProfileBinding,
+  profilePolicy, profileStateDirectory, sessionModes, verifyProfileBinding,
 } from './profile.js'
 export type {
   CapabilityEvidence, OutputHandling, PreparedProviderRun, ProfileContext, ProfileInspection, ProfileSpec, ProviderBindingDescriptor,

@@ -246,7 +246,12 @@ export function runAcpTurn(plan: LaunchPlan, prompt: string, options: AcpTurnOpt
       if (typeof session?.sessionId !== 'string') throw new Error('Agent returned no session id.')
       sessionId = session.sessionId
       const available = (session.modes?.availableModes ?? []).map(mode => mode.id).filter((id): id is string => typeof id === 'string')
-      const mode = (options.preferred_modes ?? []).find(item => available.includes(item))
+      const preferred = options.preferred_modes ?? []
+      const mode = preferred.find(item => available.includes(item))
+      if (preferred.length && !mode) {
+        // The agent's own default is unknown and often permissive (Claude "auto", Codex "agent"), so never fall back to it.
+        throw new Error(`Agent offers session modes [${available.join(', ') || 'none'}]; none of [${preferred.join(', ')}] fits this role. No prompt was sent.`)
+      }
       if (mode) await connection.request('session/set_mode', { sessionId, modeId: mode }, setup)
       if (terminated) return { stopReason: 'cancelled', error: null }
       const result = await connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: prompt }] }) as { stopReason?: unknown }

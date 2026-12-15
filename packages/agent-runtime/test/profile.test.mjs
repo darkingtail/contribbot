@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
-  acpInitialize, inspectProfile, prepareProfileRun, probeSandboxWrites, profileEnvironment, profilePolicy,
-  policyDigest, refusePermission, runAcpTurn, sandboxedLaunch, srtSettings, verifyProfileBinding,
+  ROLE_MODES, acpInitialize, inspectProfile, prepareProfileRun, probeSandboxWrites, profileEnvironment, profilePolicy,
+  policyDigest, refusePermission, runAcpTurn, sandboxedLaunch, sessionModes, srtSettings, verifyProfileBinding,
 } from '../dist/index.js'
 
 // Provider layer P1 (design §3, §7, §11): ACP client, srt launcher and write probe, with fakes only.
@@ -57,6 +57,37 @@ test('local ports open only when the sandbox setting asks, and the old policy di
   assert.notEqual(policyDigest(open), policyDigest(closed))
 })
 
+test('native adapters are read-only advisors: as worker they report workspace none, so no edit is promised', async t => {
+  const ctx = context(t, openSrt, 'worker')
+  const fake = join(ctx.data_root, 'fake-codex')
+  writeFileSync(fake, `#!${process.execPath}\nconsole.log(process.argv.includes('--help') ? ${JSON.stringify(['--sandbox', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--json', '--skip-git-repo-check', '--color'].join(' '))} : 'fake-codex 1.0')\n`, { mode: 0o755 })
+  const native = profile({ adapter: 'native:codex', executable: fake, state_env: undefined })
+  const value = (inspection, name) => inspection.binding.capabilities.find(item => item.name === name).value
+  const worker = await inspectProfile(native, { ...ctx, workspace: ctx.data_root })
+  assert.equal(value(worker, 'workspace'), 'none')
+  const acp = await inspectProfile(profile(), { ...ctx, workspace: ctx.data_root })
+  assert.equal(value(acp, 'workspace'), 'cwd')
+})
+
+test('worker_mode replaces the worker mode list, is disclosed, and a later change voids the authorization', async t => {
+  const ctx = { ...context(t, openSrt, 'worker') }
+  ctx.workspace = ctx.data_root
+  const full = profile({ worker_mode: 'agent-full-access' })
+  assert.deepEqual(sessionModes(full, 'worker'), ['agent-full-access'])
+  assert.deepEqual(sessionModes(full, 'advisor'), ROLE_MODES.advisor, 'worker_mode never applies to other roles')
+  assert.deepEqual(sessionModes(profile(), 'worker'), ROLE_MODES.worker)
+  const { binding } = await inspectProfile(full, ctx)
+  assert.match(binding.disclosure, /Worker session mode: agent-full-access \(set in providers\.yaml\); the srt sandbox above is the only write and network boundary\./)
+  await verifyProfileBinding(binding, full, ctx)
+  await assert.rejects(verifyProfileBinding(binding, profile(), ctx), /Worker session mode changed/)
+  await assert.rejects(verifyProfileBinding(binding, profile({ worker_mode: 'other' }), ctx), /Worker session mode changed/)
+  const plain = await inspectProfile(profile(), ctx)
+  assert.doesNotMatch(plain.binding.disclosure, /Worker session mode/)
+  await assert.rejects(verifyProfileBinding(plain.binding, full, ctx), /Worker session mode changed/)
+  const advisor = await inspectProfile(full, context(t, openSrt))
+  assert.doesNotMatch(advisor.binding.disclosure, /Worker session mode/)
+})
+
 test('a missing writable_state path is refused before anything runs, with the path named', async t => {
   const ctx = context(t, openSrt)
   const missing = join(ctx.data_root, 'no-such-agent-state')
@@ -81,6 +112,20 @@ test('profile environment passes only system and declared variables, plus a dedi
   assert.deepEqual(policy.allow_write, [join(ctx.data_root, 'agents', 'fake'), '/home/fixture/.fake'])
   assert.deepEqual(policy.deny_read, ['/home/fixture/.ssh'])
   assert.deepEqual(policy.allowed_domains, ['api.base.example', 'api.example.com'])
+})
+
+test('an ACP turn whose agent offers none of the role\'s modes is refused before any prompt; measured bridge modes match', async () => {
+  const refused = await runAcpTurn(plan('codex-modes'), 'hello', { preferred_modes: ['dontAsk', 'acceptEdits'] }, control())
+  assert.equal(refused.outcome, 'failed')
+  assert.match(refused.reason, /offers session modes \[read-only, workspace-write, agent, agent-full-access\]; none of \[dontAsk, acceptEdits\].*No prompt was sent/)
+  assert.equal(refused.text, null)
+  const worker = await runAcpTurn(plan('codex-modes'), 'hello', { preferred_modes: ROLE_MODES.worker }, control())
+  assert.match(worker.text, /mode=workspace-write/)
+  const advisor = await runAcpTurn(plan('codex-modes'), 'hello', { preferred_modes: ROLE_MODES.advisor }, control())
+  assert.match(advisor.text, /mode=read-only/)
+  for (const permissive of ['auto', 'bypassPermissions', 'agent', 'agent-full-access', 'plan']) {
+    for (const role of ['advisor', 'analyst', 'worker']) assert.ok(!ROLE_MODES[role].includes(permissive), `${role} must never pick ${permissive}`)
+  }
 })
 
 test('ACP turn returns only this session\'s text and refuses permission, file and terminal requests', async () => {

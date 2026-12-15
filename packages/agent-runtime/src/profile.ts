@@ -34,6 +34,8 @@ export interface ProfileSpec {
   network_allow: readonly string[]
   node_env_proxy: boolean
   model?: string
+  /** ACP worker only: session mode to use instead of `ROLE_MODES.worker`. */
+  worker_mode?: string
 }
 
 export interface ProfileContext {
@@ -139,6 +141,15 @@ function agentCommand(profile: ProfileSpec, model: string | null, cwd: string, e
   return { executable: profile.executable, argv, cwd, env }
 }
 
+/** The session modes this profile asks for in a role, first match wins. */
+export function sessionModes(profile: ProfileSpec, role: ProviderRole): readonly string[] {
+  return role === 'worker' && profile.worker_mode ? [profile.worker_mode] : ROLE_MODES[role]
+}
+
+function workerModeLine(profile: ProfileSpec): string {
+  return `Worker session mode: ${profile.worker_mode} (set in providers.yaml); the srt sandbox above is the only write and network boundary.`
+}
+
 export function profileDisclosure(input: {
   profile: ProfileSpec, role: ProviderRole, executable_digest: string, agent_version: string, model: string | null,
   policy: SandboxPolicy, policy_digest: string, sandbox_digest: string,
@@ -153,6 +164,7 @@ export function profileDisclosure(input: {
       + (policy.allow_local_ports ? ' Also every port on this machine\'s loopback (127.0.0.1), directly and unfiltered, including any local proxy that forwards traffic elsewhere.' : ''),
     `Not readable: ${policy.deny_read.length ? policy.deny_read.join(', ') : 'no paths'}. Other files this OS account can read remain readable.`,
     'The agent may send what it reads to its remote model service. Selected packets are not a confidentiality boundary.',
+    ...(input.role === 'worker' && profile.worker_mode ? [workerModeLine(profile)] : []),
     'Permission, file and terminal requests from the agent are refused by contribbot.',
     'Advice is not acceptance, evidence, permission or a Todo completion decision. No automatic retry or provider fallback.',
   ].join('\n')
@@ -187,13 +199,27 @@ export type OutputHandling = 'text' | 'structured_validated'
  * file edits accepted without asking. Permission requests that still arrive are refused either way;
  * the OS sandbox, not the mode, is the write boundary.
  */
+/**
+ * Session modes per role, first match wins; a turn whose agent offers none of them is refused.
+ * Measured 2026-12-14: claude-agent-acp 0.117.1 offers default/acceptEdits/plan/auto/bypassPermissions
+ * (default "auto"); codex-acp 2.14.1 offers read-only/workspace-write/agent/agent-full-access (default
+ * "agent"). The client refuses every permission request, so a mode that asks before acting ("default",
+ * "read-only") behaves as dontAsk. `autoEdit` (Gemini) is still unverified.
+ */
 export const ROLE_MODES: Readonly<Record<ProviderRole, readonly string[]>> = {
-  advisor: ['dontAsk'],
-  analyst: ['dontAsk'],
-  worker: ['acceptEdits', 'autoEdit'],
+  advisor: ['dontAsk', 'default', 'read-only'],
+  analyst: ['dontAsk', 'default', 'read-only'],
+  worker: ['acceptEdits', 'workspace-write', 'autoEdit'],
 }
 
-function capabilities(context: ProfileContext, probe: WriteProbe, policyDigestValue: string, output: OutputHandling): CapabilityEvidence[] {
+/**
+ * Native one-shot adapters launch the agent as a read-only advisor (Claude with no tools, Codex with
+ * its own read-only sandbox), so they never edit a workspace even where the OS sandbox would allow it.
+ * They report `workspace: none`, and the worker role (which needs `cwd`) refuses them before any run.
+ */
+function capabilities(
+  context: ProfileContext, probe: WriteProbe, policyDigestValue: string, output: OutputHandling, native: boolean,
+): CapabilityEvidence[] {
   const worker = context.role === 'worker'
   return [
     {
@@ -202,7 +228,7 @@ function capabilities(context: ProfileContext, probe: WriteProbe, policyDigestVa
     },
     { name: 'network', value: context.sandbox.allow_local_ports ? 'model_api_and_local_ports' : 'model_api_only', evidence: 'declared', digest: policyDigestValue },
     { name: 'output', value: output, evidence: 'declared', digest: policyDigestValue },
-    { name: 'workspace', value: worker ? 'cwd' : 'none', evidence: 'declared', digest: policyDigestValue },
+    { name: 'workspace', value: worker && !native ? 'cwd' : 'none', evidence: 'declared', digest: policyDigestValue },
   ]
 }
 
@@ -262,7 +288,7 @@ export async function inspectProfile(
         protocol: native ? 'native-oneshot' : 'acp', transport: native ? 'pipe' : 'acp-stdio',
         execution_location: 'local', model_location: 'unknown',
         sandbox: { engine: 'srt', executable: context.sandbox.executable, executable_digest: sandboxDigest, policy_digest: digestOfPolicy },
-        capabilities: capabilities(context, probe, digestOfPolicy, options.output ?? 'text'),
+        capabilities: capabilities(context, probe, digestOfPolicy, options.output ?? 'text', native !== null),
         read_boundary: 'credential_paths_denied',
         disclosure, disclosure_digest: sha256(disclosure),
       },
@@ -302,6 +328,10 @@ export async function verifyProfileBinding(binding: ProviderBindingDescriptor, p
   if (policyDigest(profilePolicy(profile, context)) !== binding.sandbox.policy_digest) {
     throw new Error('Sandbox policy changed after authorization (writable paths, network or denied reads). Obtain a new preview.')
   }
+  if (context.role === 'worker' && binding.disclosure.includes('Worker session mode:') !== Boolean(profile.worker_mode)
+    || (profile.worker_mode && context.role === 'worker' && !binding.disclosure.includes(workerModeLine(profile)))) {
+    throw new Error('Worker session mode changed after authorization. Obtain a new preview.')
+  }
 }
 
 /** Probe again for this run, then offer exactly one sandboxed turn. A failed probe never starts the agent. */
@@ -331,6 +361,6 @@ export async function prepareProfileRun(binding: ProviderBindingDescriptor, prof
     status: 'ready', preparations,
     run: (input, control) => native
       ? pipeTransport.run(launch.plan, input, nativeBindings[native], control)
-      : runAcpTurn(launch.plan, input, { preferred_modes: ROLE_MODES[context.role] }, control),
+      : runAcpTurn(launch.plan, input, { preferred_modes: sessionModes(profile, context.role) }, control),
   }
 }

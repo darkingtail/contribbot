@@ -19,7 +19,10 @@ createInterface({ input: process.stdin }).on('line', async line => {
     send({ id, result: { protocolVersion: scenario === 'wrong-version' ? 7 : 1, agentCapabilities: {}, agentInfo: { name: 'fake-agent', version: '0.1.0' } } })
   }
   else if (method === 'session/new') {
-    send({ id, result: { sessionId: 'sess-1', modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'dontAsk' }, { id: 'acceptEdits' }] } } })
+    const modes = scenario === 'codex-modes'
+      ? { currentModeId: 'agent', availableModes: [{ id: 'read-only' }, { id: 'workspace-write' }, { id: 'agent' }, { id: 'agent-full-access' }] }
+      : { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'dontAsk' }, { id: 'acceptEdits' }] }
+    send({ id, result: { sessionId: 'sess-1', modes } })
   }
   else if (method === 'session/set_mode') { mode = params.modeId; send({ id, result: {} }) }
   else if (method === 'session/cancel') { process.exitCode = 0 }

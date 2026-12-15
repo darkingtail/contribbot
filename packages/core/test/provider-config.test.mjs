@@ -30,6 +30,9 @@ test('parses a valid configuration with defaults', () => {
   assert.deepEqual(parsed.profiles.second.env, [])
   assert.equal(parsed.profiles.first.node_env_proxy, false)
   assert.deepEqual(parsed.sandbox.deny_read, [])
+  assert.equal(parsed.profiles.first.worker_mode, undefined)
+  const full = parseProvidersConfig(stringify({ ...config, profiles: { ...config.profiles, first: { ...config.profiles.first, worker_mode: 'agent-full-access' } } }))
+  assert.equal(full.profiles.first.worker_mode, 'agent-full-access')
 })
 
 test('rejects unsafe or ambiguous configuration with the field named', () => {
@@ -38,6 +41,8 @@ test('rejects unsafe or ambiguous configuration with the field named', () => {
     [{ ...config, profiles: { first: { ...config.profiles.first, executable: 'first-acp' } } }, /absolute/],
     [{ ...config, profiles: { first: { ...config.profiles.first, executable: 'C:/agents/run.cmd' } } }, /shell wrapper/],
     [{ ...config, profiles: { first: { ...config.profiles.first, env: ['API_KEY=secret'] } } }, /env/],
+    [{ ...config, profiles: { ...config.profiles, second: { ...config.profiles.second, worker_mode: 'full' } } }, /worker_mode applies only to adapter "acp"/],
+    [{ ...config, profiles: { first: { ...config.profiles.first, worker_mode: 'bad mode' } } }, /worker_mode/],
     [{ ...config, profiles: { first: { ...config.profiles.first, adapter: 'shell' } } }, /Adapter/],
     [{ ...config, profiles: { first: { ...config.profiles.first, writable_state: ['relative/dir'] } } }, /writable_state/],
     [{ ...config, sandbox: { ...config.sandbox, network_allow: ['https://api.example.com'] } }, /domain/],
