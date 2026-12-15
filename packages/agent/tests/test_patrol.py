@@ -76,6 +76,20 @@ async def test_unknown_lifecycle_fails_closed() -> None:
         await PatrolRunner(UnknownMcp(), FakeAnalyzer()).run("owner/repo")
 
 
+@pytest.mark.asyncio
+async def test_uninitialized_project_points_to_init_before_any_observation() -> None:
+    class FreshMcp(FakeMcpClient):
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
+            self.calls.append((name, arguments))
+            assert name == "project_lifecycle"
+            return '{"status":"not_initialized"}'
+
+    mcp = FreshMcp()
+    with pytest.raises(ValueError, match=r"not initialized.*contribbot init"):
+        await PatrolRunner(mcp, FakeAnalyzer()).run("owner/repo")
+    assert [name for name, _ in mcp.calls] == ["project_lifecycle"]
+
+
 class FakeAnalyzer:
     async def analyze(self, snapshot) -> PatrolAnalysis:
         assert snapshot.repo == REPO

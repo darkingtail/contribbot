@@ -171,6 +171,8 @@ class PatrolRunner:
         state = json.loads(await self.mcp.call_tool("project_lifecycle", {"repo": repo.to_mcp(), "action": "status"}))
         if state.get("status") == "archived":
             raise ArchivedProjectError(f"Project {repo.display()} is archived. Use project_lifecycle(action=restore) first.")
+        if state.get("status") == "not_initialized":
+            raise ValueError(f"Project {repo.display()} is not initialized. Run `contribbot init {repo.display()}` (or project_init) first.")
         if state.get("status") != "active":
             raise ValueError("Unable to verify project lifecycle. Update/reconnect contribbot MCP before patrol.")
 
