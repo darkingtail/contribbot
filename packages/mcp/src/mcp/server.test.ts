@@ -55,7 +55,21 @@ describe('createServer tool schemas', () => {
       expect(schema?.type, tool.name).toBe('object')
       expect(schema?.required, tool.name).toEqual(expect.arrayContaining(['platform', 'instance', 'path']))
       expect(schema?.additionalProperties, tool.name).toBe(false)
+      const instance = schema?.properties?.instance as { description?: string } | undefined
+      expect(instance?.description, tool.name).toContain('"https://github.com"')
     }
+  })
+
+  it('tells an agent the instance format when it passes a bare host', async () => {
+    await listTools()
+    const result = await client!.callTool({
+      name: 'todo_list',
+      arguments: { repo: { platform: 'github', instance: 'github.com', path: 'workflow-fixture/repo' } },
+    })
+    expect(result.isError).toBe(true)
+    const text = (result.content as Array<{ text?: string }>).map(item => item.text ?? '').join('')
+    expect(text).toMatch(/service root URL such as \\?"https:\/\/github\.com\\?", got: github\.com/)
+    expect(text).not.toContain('"Invalid URL"')
   })
 
   it('rejects shorthand and incomplete identities before a repository tool runs', async () => {

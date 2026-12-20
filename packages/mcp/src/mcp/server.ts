@@ -70,7 +70,7 @@ import {
   consultControl, consultControlSchema, consultDecide, consultDecideSchema, consultPurgeRaw, consultPurgeSchema,
 } from '../core/tools/core/consult.js'
 
-const requiredRepoParam = repositoryRefSchema.describe('Complete repository identity: platform, instance, and path')
+const requiredRepoParam = repositoryRefSchema.describe('Complete repository identity, e.g. {"platform":"github","instance":"https://github.com","path":"owner/repo"}')
 const optionalRepoParam = requiredRepoParam.optional()
 
 function wrapHandler(fn: (args: Record<string, unknown>) => Promise<string> | string) {

@@ -20,9 +20,12 @@ export interface RepositoryRef {
 export type RepositoryInput = RepositoryRef
 
 export const repositoryRefSchema = z.object({
-  platform: z.enum(REPOSITORY_PLATFORMS),
-  instance: z.string().min(1),
-  path: z.string().min(1),
+  platform: z.enum(REPOSITORY_PLATFORMS).describe('Hosting platform: "github" or "gitlab"'),
+  instance: z.string().min(1).describe(
+    'Normalized service root URL with scheme and no trailing slash, e.g. "https://github.com", '
+    + '"https://gitlab.com", or a self-hosted root such as "https://gitlab.example.com". Not a bare host like "github.com".',
+  ),
+  path: z.string().min(1).describe('Repository path on that instance, e.g. "owner/repo" or "group/subgroup/repo"'),
 }).strict().superRefine((value, context) => {
   try {
     const normalized = normalizeRepositoryRef(value)
@@ -82,7 +85,13 @@ export function normalizeInstance(value: string): string {
   const raw = value.trim()
   if (!raw) throw new Error('Repository instance is required.')
   rejectUnsafeRawInstancePath(raw)
-  const url = new URL(raw)
+  let url: URL
+  try {
+    url = new URL(raw)
+  }
+  catch {
+    throw new Error(`Repository instance must be a service root URL such as "https://github.com", got: ${raw}`)
+  }
   rejectUnsafeUrl(url, raw)
   if (isIP(url.hostname) === 4) {
     const authority = /^https?:\/\/([^/?#]+)/i.exec(raw)?.[1] ?? ''
