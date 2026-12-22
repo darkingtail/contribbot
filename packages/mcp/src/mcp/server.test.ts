@@ -60,6 +60,19 @@ describe('createServer tool schemas', () => {
     }
   })
 
+  it.each([
+    ['a missing repo', { project: 'workflow-fixture/repo' }],
+    ['owner/repo shorthand', { repo: 'workflow-fixture/repo' }],
+    ['guessed field names', { repo: { owner: 'workflow-fixture', name: 'repo' } }],
+  ])('names the full repo shape in the error for %s', async (_case, args) => {
+    await listTools()
+    const result = await client!.callTool({ name: 'todo_list', arguments: args })
+    expect(result.isError).toBe(true)
+    const text = (result.content as Array<{ text?: string }>).map(item => item.text ?? '').join('')
+    expect(text).toMatch(/\\?"instance\\?":\\?"https:\/\/github\.com\\?"/)
+    expect(text).not.toContain('"Required"')
+  })
+
   it('tells an agent the instance format when it passes a bare host', async () => {
     await listTools()
     const result = await client!.callTool({

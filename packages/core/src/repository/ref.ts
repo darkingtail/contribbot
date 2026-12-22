@@ -19,14 +19,30 @@ export interface RepositoryRef {
 
 export type RepositoryInput = RepositoryRef
 
+// Agents often guess the repo shape from validation errors instead of the schema,
+// so every shape error names the full expected object.
+const REPOSITORY_EXAMPLE = '{"platform":"github","instance":"https://github.com","path":"owner/repo"}'
+const repositoryShapeHint = `repo must be an object like ${REPOSITORY_EXAMPLE}; "owner/repo" shorthand is not accepted`
+
 export const repositoryRefSchema = z.object({
-  platform: z.enum(REPOSITORY_PLATFORMS).describe('Hosting platform: "github" or "gitlab"'),
-  instance: z.string().min(1).describe(
+  platform: z.enum(REPOSITORY_PLATFORMS, {
+    errorMap: () => ({ message: `platform must be "github" or "gitlab", e.g. ${REPOSITORY_EXAMPLE}` }),
+  }).describe('Hosting platform: "github" or "gitlab"'),
+  instance: z.string({
+    required_error: `instance is required, e.g. ${REPOSITORY_EXAMPLE}`,
+    invalid_type_error: `instance must be a URL string such as "https://github.com"`,
+  }).min(1).describe(
     'Normalized service root URL with scheme and no trailing slash, e.g. "https://github.com", '
     + '"https://gitlab.com", or a self-hosted root such as "https://gitlab.example.com". Not a bare host like "github.com".',
   ),
-  path: z.string().min(1).describe('Repository path on that instance, e.g. "owner/repo" or "group/subgroup/repo"'),
-}).strict().superRefine((value, context) => {
+  path: z.string({
+    required_error: `path is required, e.g. ${REPOSITORY_EXAMPLE}`,
+    invalid_type_error: `path must be a string such as "owner/repo"`,
+  }).min(1).describe('Repository path on that instance, e.g. "owner/repo" or "group/subgroup/repo"'),
+}, {
+  required_error: repositoryShapeHint,
+  invalid_type_error: repositoryShapeHint,
+}).strict(`unknown repo fields; ${repositoryShapeHint}`).superRefine((value, context) => {
   try {
     const normalized = normalizeRepositoryRef(value)
     if (normalized.instance !== value.instance) {
