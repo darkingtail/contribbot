@@ -1,5 +1,5 @@
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { buildInstructions } from './instructions.js'
+import { buildGuide, buildInstructions, guideTopics, type GuideTopic } from './instructions.js'
 import { describeSelection, groupOfTool, loadToolSelection, SELF_CHECK_TOOL, type ToolGroup, type ToolSelection } from './tool-groups.js'
 import { z } from 'zod'
 import { repositoryRefSchema, type RepositoryRef } from 'contribbot-core/repository/ref'
@@ -157,9 +157,9 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
 
   server.tool(
     SELF_CHECK_TOOL,
-    'Show which contribbot tool groups are enabled, which are off, and how to turn a group on (settings file or environment variable). Read-only.',
-    {},
-    wrapHandler(async () => describeSelection(selection)),
+    'Without arguments: show which contribbot tool groups are enabled, which are off, and how to turn a group on (settings file or environment variable). With topic: return the detailed rules for that kind of work. Read-only.',
+    { topic: z.enum(guideTopics(selection.enabled) as [GuideTopic, ...GuideTopic[]]).optional().describe('Detailed rules to read before that kind of work') },
+    wrapHandler(async ({ topic }) => topic ? buildGuide(topic as GuideTopic, selection.enabled) : describeSelection(selection)),
   )
 
   // ── Project ──────────────────────────────────────────────

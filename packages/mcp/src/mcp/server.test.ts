@@ -180,9 +180,13 @@ describe('createServer tool schemas', () => {
     const instructions = client!.getInstructions()
     expect(instructions).not.toContain('完成 todo 相关工作后：主动询问用户是否标记 todo_done')
     expect(instructions).toContain('缺少完成决定时')
-    expect(instructions).toContain('待评价结果已存在')
-    expect(instructions).toContain('不能代填未观察的人工项')
-    expect(instructions).not.toContain('todo_done → todo_archive')
+    expect(instructions).toContain('不代填用户没观察过的人工项')
+    const guide = await client!.callTool({ name: 'contribbot_tools', arguments: { topic: 'closing' } })
+    const closing = (guide.content as Array<{ text: string }>)[0]!.text
+    expect(closing).toContain('缺少完成决定时')
+    expect(closing).toContain('待评价结果已存在')
+    expect(closing).toContain('不能代填未观察的人工项')
+    expect(closing).not.toContain('todo_done → todo_archive')
     expect(tools.find(tool => tool.name === 'todo_done')?.description).toContain('same user statement')
   })
 

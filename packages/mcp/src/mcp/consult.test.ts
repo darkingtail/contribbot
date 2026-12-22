@@ -55,9 +55,12 @@ it('exposes consult tools over real stdio without turning advisory records into 
   })
   try {
     await client.connect(transport)
-    expect(client.getInstructions()).toContain('consult_request')
-    expect(client.getInstructions()).toContain('严格只读查询')
-    expect(client.getInstructions()).not.toContain('consult_start 无 confirmed_preview')
+    expect(client.getInstructions()).toContain('顾问须经用户授权才能调用')
+    const guide = await client.callTool({ name: 'contribbot_tools', arguments: { topic: 'consult' } })
+    const rules = (guide.content as Array<{ text: string }>)[0]!.text
+    expect(rules).toContain('consult_request')
+    expect(rules).toContain('严格只读查询')
+    expect(rules).not.toContain('consult_start 无 confirmed_preview')
     const listing = await client.listTools()
     for (const name of ['consult_prepare', 'consult_request', 'consult_status', 'consult_read', 'consult_control', 'consult_decide', 'consult_purge_raw']) {
       expect(listing.tools.find(tool => tool.name === name)?.inputSchema.required).toContain('repo')

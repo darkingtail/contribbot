@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createServer } from './server.js'
-import { buildInstructions, mentionedTools } from './instructions.js'
+import { buildGuide, buildInstructions, guideTopics, mentionedTools } from './instructions.js'
 import {
   ALL_TOOL_NAMES, GROUP_NAMES, loadToolSelection, MERGED_TOOLS, PROFILES, readSettingsTools, resolveToolSelection,
   SELF_CHECK_TOOL, selectionFor, TOOL_GROUPS, type ToolGroup, type ToolSelection,
@@ -79,6 +79,11 @@ describe.each(SELECTIONS)('selection %s', (_label, selection) => {
     const instructions = client.getInstructions() ?? ''
     expect(mergedAway(instructions)).toEqual([])
     expect(mentionedTools(instructions).filter(tool => disabled.has(tool))).toEqual([])
+    for (const topic of guideTopics(selection.enabled)) {
+      const guide = buildGuide(topic, selection.enabled)
+      expect(mergedAway(guide), topic).toEqual([])
+      expect(mentionedTools(guide).filter(tool => disabled.has(tool)), topic).toEqual([])
+    }
     const { prompts } = await client.listPrompts()
     for (const { name } of prompts) {
       const prompt = await client.getPrompt({ name, arguments: PROMPT_ARGS[name] ?? {} })
@@ -93,19 +98,33 @@ describe('instructions and prompts', () => {
   it('keeps the main-chain rules and points at the host for GitHub in the default profile', () => {
     const text = buildInstructions(selectionFor('main').enabled)
     expect(text).toContain('缺少完成决定时')
-    expect(text).toContain('todo_done(item=稳定ID, completion)')
-    expect(text).toContain('issue_close(todo_item=稳定ID, completion)')
+    expect(text).toContain('须带完整 completion')
     expect(text).toContain('使用宿主自己的 GitHub 能力')
     expect(text).toContain('contribbot_tools')
-    expect(text).toContain('knowledge://project/')
-    expect(text).not.toContain('consult_prepare')
-    expect(text).toMatch(/^1\. /m)
+    expect(text).not.toContain('consult')
+    const closing = buildGuide('closing', selectionFor('main').enabled)
+    expect(closing).toContain('todo_done(item=稳定ID, completion)')
+    expect(closing).toContain('issue_close(todo_item=稳定ID, completion)')
+    expect(buildGuide('workflows', selectionFor('main').enabled)).toContain('knowledge://project/')
+  })
+
+  // Codex repeats the instructions in every tool description, so their size is paid once per tool.
+  it.each(SELECTIONS)('keeps the always-sent instructions short for %s', (_label, selection) => {
+    expect(buildInstructions(selection.enabled).length).toBeLessThanOrEqual(1500)
+  })
+
+  it('indexes every available guide topic, and only those', () => {
+    for (const [label, { enabled }] of SELECTIONS) {
+      const indexed = [...buildInstructions(enabled).matchAll(/^- ([a-z]+)：/gm)].map(match => match[1])
+      expect(indexed, label).toEqual(guideTopics(enabled))
+    }
+    expect(guideTopics(selectionFor('main').enabled)).not.toContain('consult')
   })
 
   it('drops the host GitHub hint when the github group is on', () => {
     const text = buildInstructions(selectionFor('full').enabled)
     expect(text).not.toContain('使用宿主自己的 GitHub 能力')
-    expect(text).toContain('pr_review_comments')
+    expect(buildGuide('delivery', selectionFor('full').enabled)).toContain('pr_review_comments')
   })
 
   it('registers all four prompts in main and full, and only those whose groups are on otherwise', async () => {
@@ -153,6 +172,13 @@ describe('contribbot_tools', () => {
     expect(text).toMatch(/\| `github` \| off \|/)
     expect(text).toContain('CONTRIBBOT_TOOL_GROUPS')
     expect(text).toContain('settings.yaml')
+  })
+
+  it('returns the detailed rules of a topic and refuses one whose group is off', async () => {
+    const client = await connect(selectionFor('main'))
+    const read = await client.callTool({ name: SELF_CHECK_TOOL, arguments: { topic: 'closing' } })
+    expect((read.content as Array<{ text: string }>)[0]!.text).toBe(buildGuide('closing', selectionFor('main').enabled))
+    expect((await client.callTool({ name: SELF_CHECK_TOOL, arguments: { topic: 'consult' } })).isError).toBe(true)
   })
 })
 
