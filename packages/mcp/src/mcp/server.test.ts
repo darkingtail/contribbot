@@ -61,6 +61,49 @@ describe('createServer tool schemas', () => {
   })
 
   it.each([
+    ['issue_create', 'upstream_repo'],
+    ['pr_create', 'target_repo'],
+    ['upstream_sync_check', 'upstream_repo'],
+    ['upstream_list', 'upstream_repo'],
+    ['upstream_update', 'upstream_repo'],
+    ['upstream_daily', 'upstream_repo'],
+    ['upstream_daily_act', 'upstream_repo'],
+    ['upstream_daily_skip_noise', 'upstream_repo'],
+    ['upstream_compact', 'upstream_repo'],
+  ])('inlines both repository identities of %s (repo and %s)', async (name, other) => {
+    const { tools } = await listTools()
+    const properties = tools.find(tool => tool.name === name)!.inputSchema.properties!
+    for (const key of ['repo', other]) {
+      const schema = properties[key] as { description?: string, properties?: Record<string, { description?: string }> }
+      expect(JSON.stringify(schema), key).not.toContain('$ref')
+      expect(schema, key).toMatchObject({
+        type: 'object', required: ['platform', 'instance', 'path'], additionalProperties: false,
+      })
+      expect(schema.description, key).toBeTruthy()
+      for (const field of ['platform', 'instance', 'path']) {
+        expect(schema.properties?.[field]?.description, `${key}.${field}`).toBeTruthy()
+      }
+    }
+    expect((properties.repo as { description?: string }).description).toContain('Complete repository identity')
+  })
+
+  it('inlines repository identities inside repo_config tracking', async () => {
+    const { tools } = await listTools()
+    expect(JSON.stringify(tools.find(tool => tool.name === 'repo_config')!.inputSchema)).not.toContain('$ref')
+  })
+
+  it.each(['repo', 'upstream_repo'])('still validates %s when a tool takes two repositories', async (key) => {
+    await listTools()
+    const valid = { platform: 'github', instance: 'https://github.com', path: 'workflow-fixture/repo' }
+    const result = await client!.callTool({
+      name: 'upstream_daily',
+      arguments: { repo: valid, upstream_repo: valid, [key]: { ...valid, instance: 'https://github.com/' } },
+    })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('must be a normalized instance URL')
+  })
+
+  it.each([
     ['a missing repo', { project: 'workflow-fixture/repo' }],
     ['owner/repo shorthand', { repo: 'workflow-fixture/repo' }],
     ['guessed field names', { repo: { owner: 'workflow-fixture', name: 'repo' } }],

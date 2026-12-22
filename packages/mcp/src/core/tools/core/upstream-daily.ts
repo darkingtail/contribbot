@@ -6,31 +6,44 @@ import { markdownTable } from '../../utils/format.js'
 import { resolveRepo, resolveRepoIdentity } from '../../utils/resolve-repo.js'
 import { repositoryDisplay, repositoryRefSchema, type RepositoryInput, type RepositoryRef } from 'contribbot-core/repository/ref'
 
+const COMMIT_TYPES = new Set(['feat', 'fix', 'refactor', 'docs', 'style', 'perf', 'test', 'build', 'ci', 'chore', 'revert'])
+
+// Leading ticket numbers such as "[SECU-748] " or "[WEB-1][#42] ". Other brackets ("[Button] ...") carry meaning and stay.
+const TICKET_PREFIX = /^\s*(?:\[(?:[A-Za-z][A-Za-z0-9_]*-\d+|#\d+)\]\s*)+/
+
+interface CommitTitle {
+  /** Known conventional type, or null. */
+  type: string | null
+  scope: string | null
+  /** Title without ticket numbers, type and scope. */
+  subject: string
+}
+
+function parseCommitTitle(message: string): CommitTitle {
+  const title = (message.split('\n')[0] ?? '').replace(TICKET_PREFIX, '')
+  const word = title.match(/^(\w+)(?=[\s(:!])/)?.[1]?.toLowerCase()
+  const type = word && COMMIT_TYPES.has(word) ? word : null
+  const scope = title.match(/^\w+\(([^)]+)\)/)?.[1] ?? null
+  // "type(scope)!: subject", or a known type without a colon ("Fix voting ...")
+  const header = title.match(/^\w+(?:\([^)]*\))?!?\s*:\s*/)?.[0] ?? (type ? title.match(/^\w+\s+/)?.[0] : undefined) ?? ''
+  return { type, scope, subject: title.slice(header.length).trim() }
+}
+
 function parseCommitType(message: string): string {
-  const firstLine = message.split('\n')[0] ?? ''
-  const match = firstLine.match(/^(\w+)[\s(:]/)
-  if (!match?.[1]) return 'chore'
-  const prefix = match[1].toLowerCase()
-  const known = ['feat', 'fix', 'refactor', 'docs', 'style', 'perf', 'test', 'build', 'ci', 'chore', 'revert']
-  return known.includes(prefix) ? prefix : 'chore'
+  return parseCommitTitle(message).type ?? 'chore'
 }
 
 function extractSearchKeywords(message: string): string | null {
-  const firstLine = message.split('\n')[0] ?? ''
-  const subject = firstLine.replace(/^\w+(\([^)]*\))?\s*:\s*/, '').trim()
-  if (!subject) return null
-
-  const scopeMatch = firstLine.match(/^\w+\(([^)]+)\)/)
-  if (scopeMatch?.[1]) {
-    return scopeMatch[1]
-  }
-
+  const { scope, subject } = parseCommitTitle(message)
   const words = subject
     .split(/[\s:,]+/)
     .filter(w => w.length > 2)
     .slice(0, 3)
+  if (words.length === 0) return null
 
-  return words.length > 0 ? words.join(' ') : null
+  // A scope alone ("security") matches unrelated issues, so it only narrows the subject words.
+  const scopeWords = scope?.split(/[\s:,]+/).filter(Boolean) ?? []
+  return [...new Set([...scopeWords, ...words])].join(' ')
 }
 
 // ── Noise Detection ──────────────────────────────────────
@@ -61,14 +74,11 @@ export function suggestAction(type: string, message: string): 'skip' | null {
   if (NOISE_TYPES.has(type)) return 'skip'
 
   // Scope-based noise (works for any type: chore(deps), fix(deps), etc.)
-  const firstLine = message.split('\n')[0] ?? ''
-  const scopeMatch = firstLine.match(/^\w+\(([^)]+)\)/i)
-  if (scopeMatch) {
-    const scope = scopeMatch[1] ?? ''
-    if (NOISE_SCOPE_PATTERNS.some(p => p.test(scope))) return 'skip'
-  }
+  const { scope } = parseCommitTitle(message)
+  if (scope && NOISE_SCOPE_PATTERNS.some(p => p.test(scope))) return 'skip'
 
   // Message pattern matching
+  const firstLine = message.split('\n')[0] ?? ''
   if (NOISE_MESSAGE_PATTERNS.some(p => p.test(firstLine))) return 'skip'
 
   return null

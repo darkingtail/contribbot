@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { projectDirectory, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { RepoConfig } from '../../storage/repo-config.js'
 import { UpstreamStore } from 'contribbot-core/upstream/store'
-import { upstreamDaily, upstreamDailyAct, upstreamDailySkipNoise } from './upstream-daily.js'
+import { suggestAction, upstreamDaily, upstreamDailyAct, upstreamDailySkipNoise } from './upstream-daily.js'
 
 const github = vi.hoisted(() => ({ listReleases: vi.fn(), listTags: vi.fn(), getCompareCommits: vi.fn(), searchIssues: vi.fn() }))
 vi.mock('../../clients/github.js', async (original) => ({
@@ -148,4 +148,90 @@ it('fetches GitHub commits into the exact source identity without touching a sam
   expect(store.getDaily(source).commits[0]).toMatchObject({ message: 'feat: new | widget', action: null })
   expect(store.getLatestVersionTag(other)).toBe('other-anchor')
   expect(store.getDaily(other).commits[0]).toMatchObject({ message: 'other instance', action: null })
+})
+
+const target: RepositoryRef = { platform: 'github', instance: 'https://github.com', path: 'owner/repo' }
+
+function initTarget() {
+  const directory = projectDirectory(target)
+  new RepoConfig(directory).save({
+    schema_version: 3, repository: target,
+    lifecycle: { status: 'active' }, parent: { status: 'unknown' }, tracking: { status: 'pending' },
+  })
+  return directory
+}
+
+async function fetchTitles(titles: string[], directory = initTarget()) {
+  github.listReleases.mockResolvedValue([])
+  github.searchIssues.mockResolvedValue([])
+  github.getCompareCommits.mockResolvedValue({
+    commits: titles.map((message, i) => ({
+      sha: String(i).padStart(16, '0'), commit: { message, author: { date: '2026-10-02T00:00:00Z' } },
+    })),
+  })
+  await upstreamDaily(source, target, 'v1')
+  return new UpstreamStore(directory).getDaily(source).commits
+}
+
+it.each([
+  ['[SECU-748] fix: escape html', 'fix'],
+  ['[INFRA-1240] fix(security): pin image', 'fix'],
+  ['[WEB-1][MOBILE-22] feat: shared editor', 'feat'],
+  ['[WEB-1] [#42] refactor: split store', 'refactor'],
+  ['[WEB-1]perf: cache list', 'perf'],
+  ['[WEB-1] feat!: drop old API', 'feat'],
+  ['[WEB-1] ci: cache pnpm', 'ci'],
+  ['[WEB-1] build(docker): slim image', 'build'],
+  ['fix: no ticket', 'fix'],
+  ['[WEB-1] improve the editor', 'chore'],
+  ['[WEB-1]', 'chore'],
+])('stores the conventional type of %j as %s', async (title, type) => {
+  expect((await fetchTitles([title]))[0]).toMatchObject({ message: title, type })
+})
+
+it.each([
+  ['chore', '[INFRA-9] chore(deps): refresh lockfile'],
+  ['fix', '[SECU-1] [WEB-2] fix(deps): refresh lockfile'],
+  ['chore', 'chore(deps): refresh lockfile'],
+])('suggests skipping %s commits scoped to dependencies: %s', (type, title) => {
+  expect(suggestAction(type, title)).toBe('skip')
+})
+
+it('skips ticket-prefixed ci, build and deps commits as noise and keeps fixes pending', async () => {
+  await fetchTitles([
+    '[WEB-1] ci: cache pnpm', '[WEB-2] build: slim image', '[WEB-3] chore(deps): refresh lockfile', '[WEB-4] fix: login loop',
+  ])
+  await expect(upstreamDailySkipNoise(source, target)).resolves.toContain('Skipped **3**')
+  expect(new UpstreamStore(projectDirectory(target)).getDaily(source).commits.map(c => c.action))
+    .toEqual(['skip', 'skip', 'skip', null])
+})
+
+it.each([
+  ['[SECU-748] fix: escape html output', 'escape html output'],
+  ['[INFRA-1240] fix(security): pin image digest', 'security pin image digest'],
+  ['fix(security): pin image digest', 'security pin image digest'],
+  ['[WEB-1] feat(web,admin)!: shared editor toolbar', 'web admin shared editor toolbar'],
+  ['fix(ui): editor toolbar', 'ui editor toolbar'],
+  ['fix(editor): editor toolbar overflow', 'editor toolbar overflow'],
+  ['[WEB-1][MOBILE-22] feat!: shared editor toolbar', 'shared editor toolbar'],
+  ['[WEB-1] fix login redirect loop', 'login redirect loop'],
+  ['fix: login redirect loop', 'login redirect loop'],
+  ['[Button] crash on click', '[Button] crash click'],
+])('searches %j without ticket numbers or the type word', async (title, keywords) => {
+  await fetchTitles([title])
+  expect(github.searchIssues).toHaveBeenCalledWith(`${keywords} repo:owner/repo`, 3)
+})
+
+it.each(['[WEB-1]', '[WEB-1] fix(security):', 'fix(security): x'])('does not search %j, which has no subject words', async (title) => {
+  await fetchTitles([title])
+  expect(github.searchIssues).not.toHaveBeenCalled()
+})
+
+it('leaves the stored type of an already recorded commit unchanged on refetch', async () => {
+  const directory = initTarget()
+  const store = new UpstreamStore(directory)
+  store.addDailyCommits(source, [
+    { sha: '0'.repeat(16), message: '[SECU-748] fix: escape html', type: 'chore', date: '2026-10-01' },
+  ])
+  expect(await fetchTitles(['[SECU-748] fix: escape html'], directory)).toMatchObject([{ type: 'chore' }])
 })

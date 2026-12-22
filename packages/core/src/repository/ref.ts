@@ -24,7 +24,11 @@ export type RepositoryInput = RepositoryRef
 const REPOSITORY_EXAMPLE = '{"platform":"github","instance":"https://github.com","path":"owner/repo"}'
 const repositoryShapeHint = `repo must be an object like ${REPOSITORY_EXAMPLE}; "owner/repo" shorthand is not accepted`
 
-export const repositoryRefSchema = z.object({
+/**
+ * Builds a new schema instance. JSON Schema generation turns a zod instance that appears twice in
+ * one tool into a `$ref`, so a tool taking two repositories needs a separate instance for each.
+ */
+export const createRepositoryRefSchema = () => z.object({
   platform: z.enum(REPOSITORY_PLATFORMS, {
     errorMap: () => ({ message: `platform must be "github" or "gitlab", e.g. ${REPOSITORY_EXAMPLE}` }),
   }).describe('Hosting platform: "github" or "gitlab"'),
@@ -60,6 +64,8 @@ export const repositoryRefSchema = z.object({
     })
   }
 })
+
+export const repositoryRefSchema = createRepositoryRefSchema()
 
 function rejectUnsafeUrl(url: URL, raw: string): void {
   if (!['http:', 'https:'].includes(url.protocol)) {

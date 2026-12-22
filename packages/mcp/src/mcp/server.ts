@@ -2,7 +2,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { buildGuide, buildInstructions, guideTopics, type GuideTopic } from './instructions.js'
 import { describeSelection, groupOfTool, loadToolSelection, SELF_CHECK_TOOL, type ToolGroup, type ToolSelection } from './tool-groups.js'
 import { z } from 'zod'
-import { repositoryRefSchema, type RepositoryRef } from 'contribbot-core/repository/ref'
+import { createRepositoryRefSchema, repositoryRefSchema, type RepositoryRef } from 'contribbot-core/repository/ref'
 import { TODO_STATUSES, TODO_UPDATABLE_STATUSES, TODO_EXECUTION_PHASES, TODO_EVIDENCE_SOURCES, UPSTREAM_ITEM_STATUSES, TODO_DIFFICULTIES, DAILY_COMMIT_ACTIONS, KNOWLEDGE_PROPOSAL_ACTIONS, KNOWLEDGE_PROPOSAL_STATUSES, KNOWLEDGE_SOURCE_TYPES } from '../core/enums.js'
 // ── Core: contribbot 独有能力 ────────────────────────────
 import { todoList, todoAdd, todoDone, todoDelete, todoArchive } from '../core/tools/core/todos.js'
@@ -72,6 +72,8 @@ import {
 
 const requiredRepoParam = repositoryRefSchema.describe('Complete repository identity, e.g. {"platform":"github","instance":"https://github.com","path":"owner/repo"}')
 const optionalRepoParam = requiredRepoParam.optional()
+// Second repository of a tool (upstream, PR destination, tracking). Kept apart from `repo` so tools/list inlines both.
+const relatedRepoSchema = createRepositoryRefSchema()
 
 function wrapHandler(fn: (args: Record<string, unknown>) => Promise<string> | string) {
   return async (args: Record<string, unknown>) => {
@@ -204,7 +206,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'View or update strict schema v3 repo config (repository, lifecycle, parent, tracking). Reports tracking-status=pending/configured/none without persisting permissions. When pending, ask about external tracking; accept shorthand or URLs as clues, verify the full repository identity, URL and description, then get confirmation before saving. Never infer tracking from parent. Empty tracking explicitly confirms none.',
     {
       repo: requiredRepoParam,
-      tracking: z.union([z.array(repositoryRefSchema).min(1), z.literal('')]).optional()
+      tracking: z.union([z.array(relatedRepoSchema).min(1), z.literal('')]).optional()
         .describe('Confirmed non-empty array of complete repository identities, or "" to confirm none. Omit to view.'),
     },
     wrapHandler(async ({ repo, tracking }) => repoConfig(repo as RepositoryRef, tracking as RepositoryRef[] | '' | undefined)),
@@ -764,7 +766,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       body: z.string().optional().describe('Issue body (markdown)'),
       labels: z.string().optional().describe('Comma-separated labels, e.g. "bug,sync"'),
       upstream_sha: z.string().optional().describe('Upstream daily commit SHA to link'),
-      upstream_repo: repositoryRefSchema.optional().describe('Complete upstream repository identity: platform, instance, and path'),
+      upstream_repo: relatedRepoSchema.optional().describe('Complete upstream repository identity: platform, instance, and path'),
       auto_todo: z.boolean().optional().describe('Auto-create a todo for this issue (default: true)'),
       repo: requiredRepoParam,
     },
@@ -804,7 +806,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       draft: z.boolean().optional().describe('Create as draft PR (default: false)'),
       todo_item: z.string().optional().describe('Todo stable ID, global display index, exact ref, or title match to link; preserves lifecycle and earlier PR associations'),
       repo: requiredRepoParam,
-      target_repo: repositoryRefSchema.optional().describe('Complete PR destination identity; defaults to the managed repo and need not be initialized.'),
+      target_repo: relatedRepoSchema.optional().describe('Complete PR destination identity; defaults to the managed repo and need not be initialized.'),
     },
     wrapHandler(async ({ title, head, base, body, draft, todo_item, repo, target_repo }) =>
       prCreate(
@@ -890,7 +892,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'Compare upstream release changelog (fork source or external upstream) with target repo sync status. Groups by feat/fix. history=true instead lists the saved, verified source/version/target-branch release reports (legacy sync/*.md files are preserved but not read).',
     {
       version: z.string().optional().describe('Release version, e.g. "5.24.0". Omit to check the latest release.'),
-      upstream_repo: repositoryRefSchema.optional().describe('Complete upstream repository identity: platform, instance, and path. Required unless history=true.'),
+      upstream_repo: relatedRepoSchema.optional().describe('Complete upstream repository identity: platform, instance, and path. Required unless history=true.'),
       repo: requiredRepoParam,
       target_branch: z.string().optional().describe('Branch in target repo to check sync status against, e.g. "feature/dev". Omit to search all branches.'),
       save: z.boolean().optional().describe('Save a source/version/target-branch identified report under the target project sync/releases/v1 directory. Legacy sync/*.md reports are not imported.'),
@@ -916,7 +918,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'Upstream sync status. Without version: overview of versions and the daily commits summary, optionally filtered by upstream_repo. With version (and upstream_repo): that version\'s sync details or implementation record.',
     {
       repo: requiredRepoParam,
-      upstream_repo: repositoryRefSchema.optional().describe('Complete upstream repository identity: filter for the overview, required with version'),
+      upstream_repo: relatedRepoSchema.optional().describe('Complete upstream repository identity: filter for the overview, required with version'),
       version: z.string().optional().describe('Release version for details, e.g. "6.3.1"'),
     },
     wrapHandler(async ({ repo, upstream_repo, version }) => {
@@ -930,7 +932,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'upstream_update',
     'Update upstream sync item: status, PR, difficulty',
     {
-      upstream_repo: repositoryRefSchema.describe('Complete upstream repository identity: platform, instance, and path'),
+      upstream_repo: relatedRepoSchema.describe('Complete upstream repository identity: platform, instance, and path'),
       version: z.string().describe('Release version'),
       item_index: z.number().describe('Item index (1-based)'),
       status: z.enum(UPSTREAM_ITEM_STATUSES).optional().describe('New status'),
@@ -951,7 +953,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'upstream_daily',
     'Fetch commits from upstream repo (fork source or external upstream) since last tracked version. First run: shows releases to pick baseline.',
     {
-      upstream_repo: repositoryRefSchema.describe('Complete upstream repository identity: platform, instance, and path'),
+      upstream_repo: relatedRepoSchema.describe('Complete upstream repository identity: platform, instance, and path'),
       since_tag: z.string().optional().describe('Baseline version tag for first-time init, e.g. "5.20.0"'),
       repo: requiredRepoParam,
     },
@@ -964,7 +966,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'upstream_daily_act',
     'Mark a daily commit with an action: skip, todo, issue, pr, or synced',
     {
-      upstream_repo: repositoryRefSchema.describe('Complete upstream repository identity: platform, instance, and path'),
+      upstream_repo: relatedRepoSchema.describe('Complete upstream repository identity: platform, instance, and path'),
       sha: z.string().describe('Commit SHA (or prefix)'),
       action: z.enum(DAILY_COMMIT_ACTIONS).describe('Action'),
       ref: z.string().optional().describe('Related issue/PR reference, e.g. "#42"'),
@@ -979,7 +981,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'upstream_daily_skip_noise',
     'Batch skip all noise commits (CI, deps, build, etc.)',
     {
-      upstream_repo: repositoryRefSchema.describe('Complete upstream repository identity: platform, instance, and path'),
+      upstream_repo: relatedRepoSchema.describe('Complete upstream repository identity: platform, instance, and path'),
       repo: requiredRepoParam,
     },
     wrapHandler(({ upstream_repo, repo }) => upstreamDailySkipNoise(upstream_repo as RepositoryRef, repo as RepositoryRef)),
@@ -989,7 +991,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     'upstream_compact',
     'Compact upstream daily commits: remove old processed entries by date or keep count. Pass no params to see stats.',
     {
-      upstream_repo: repositoryRefSchema.describe('Complete upstream repository identity: platform, instance, and path'),
+      upstream_repo: relatedRepoSchema.describe('Complete upstream repository identity: platform, instance, and path'),
       before: z.string().optional().describe('Remove processed commits before this date (YYYY-MM-DD). Mutually exclusive with keep.'),
       keep: z.number().optional().describe('Keep only the latest N processed commits. Mutually exclusive with before.'),
       repo: requiredRepoParam,
