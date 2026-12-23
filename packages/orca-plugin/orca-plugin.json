@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 2,
+  "id": "contribbot",
+  "name": "contribbot",
+  "version": "0.0.1",
+  "description": "Read-only contribbot data view: Todos, upstream changes, patrol and what needs you.",
+  "engines": {
+    "orca": ">=1.4.281"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "data-view",
+        "title": "contribbot",
+        "icon": "layers",
+        "entry": "index.html"
+      }
+    ]
+  },
+  "capabilities": []
+}
