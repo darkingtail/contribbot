@@ -117,6 +117,9 @@ importers:
       contribbot-core:
         specifier: workspace:*
         version: link:../core
+      zod:
+        specifier: ^3.25.67
+        version: 3.25.76
     devDependencies:
       '@types/node':
         specifier: ^25.3.0

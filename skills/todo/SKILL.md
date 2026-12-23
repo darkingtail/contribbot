@@ -26,6 +26,7 @@ metadata:
 
 已有 managed workflow 时，先用 `todo_context`（需要修复派生文档时 `mode=resume`）读取稳定 Todo ID、
 execution ID、方案和恢复建议，再读 [执行闭环](references/execution.md)。
+用户要在 Orca 里开工时，按[在 Orca 里启动执行](references/execution.md#在-orca-里启动执行可选)操作。
 不要用 `todo_progress` 或省略 completion 的 `todo_done` 替代 managed 验收或收尾。
 无 workflow 的任务使用下面的非受管入口，不冒充“已验证”。
 若当前连接没有这些工具，说明运行时能力不足，不捏造调用或静默改 YAML。

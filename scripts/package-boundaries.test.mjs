@@ -155,6 +155,20 @@ test('Runner composes domain requests without selecting native Provider mechanic
   }
 })
 
+test('Core knows neither Orca nor a concrete Agent; Orca stays inside the Runner adapter', () => {
+  for (const file of sources(resolve(root, 'packages/core/src'))) {
+    const source = readFileSync(file, 'utf8')
+    assert.doesNotMatch(source, /\borca/i, file)
+    assert.doesNotMatch(source, /['"](?:claude|codex)['"]/, file)
+  }
+  const { directory } = packages.get('contribbot-runner')
+  for (const file of sources(resolve(directory, 'src'))) {
+    const local = relative(directory, file).replaceAll('\\', '/')
+    if (local.startsWith('src/orca/') || local === 'src/cli.ts') continue
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /\borca/i, file)
+  }
+})
+
 test('the app-server directory carries the name its boundary rule is keyed on', () => {
   const directory = resolve(root, 'packages/app-server')
   let manifest

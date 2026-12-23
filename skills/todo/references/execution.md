@@ -194,6 +194,40 @@ contribbot-exec <action> --schema
 源文件在接纳时未变化不证明今后永久停止。不能把任何状态字段当作完整 Agent Team。
 高风险任务缺独立检查时保留缺口，不因工具不支持就降低要求。
 
+## 在 Orca 里启动执行（可选）
+
+用户明确要在 Orca 里开工时使用：让 Orca 建 worktree，绑定后再启动用户选的 Agent。
+只支持 GitHub 仓库；计划必须已确认，且这次执行还没有绑定工作区。
+命令由 Consult Skill 目录里的 `scripts/contribbot-run.mjs` 提供，
+后文 `contribbot-run` 代表用 Node 执行它的绝对路径；后台自动修复不走这条路径。
+
+```sh
+contribbot-run workspace prepare --request request.json
+contribbot-exec bind --request bind.json
+contribbot-run workspace start --request request.json
+contribbot-run workspace status --request request.json
+```
+
+| 步骤 | 请求内容 | 备注 |
+| --- | --- | --- |
+| `prepare` | `repo`、`todo_id`、`execution_id`、`plan_digest`、`repository`（本地仓库根目录的绝对路径）、`base`（起点分支）、`agent`（Orca 里的 Agent ID） | 建 worktree，不启动 Agent；起点问清楚再填，`origin/main` 不含本地未推送的提交 |
+| `bind` | 原样使用 `prepare` 返回的 `bind_request` | 不改 `owner`，启动后的 Agent 要用它 |
+| `start` | `repo`、`todo_id`、`execution_id`、`decision` | 先把 `permission_notice` 给用户看，`decision` 写用户同意这次启动的原话；每次启动都要问 |
+| `status` | `repo`、`todo_id`、`execution_id` | 只读；Agent 的 `done` 只表示这一轮停了，不等于 Todo 完成 |
+
+三个 `workspace` 命令也接受 `--data-root`，须与 MCP、`contribbot-exec` 使用同一套数据。
+
+- `repository_not_registered`：把返回的 `register_command` 给用户看，同意后再执行。
+- `orca_unavailable`：请用户打开 Orca，不代为启动或改设置。
+- `launch_unknown`、`worktree_not_ready`、`start_unknown`：用原请求再运行一次，工具会先找回原结果。
+  仍然找不到时请用户在 Orca 里查看；只有用户确认没有建成或没有启动，才能带
+  `abandon: {"id": "<launch_id 或 operation_id>", "decision": "<用户原话>"}` 重来。
+- `launch_ambiguous`、`worktree_mismatch`：把路径交给用户判断，不删除 worktree。
+- Orca 里出现权限确认框时，由用户本人处理，不代为点击。
+
+启动后，那个 Agent 就是这次执行的负责人，发起启动的会话不再写这个工作区。
+它不是 `delegate-*` 委派；检查、验收和收尾仍按本文其他章节执行。
+
 ## 恢复与收尾
 
 换会话先 `todo_context(mode=resume)` 读取计划、执行、操作和 Next，再用本地 `inspect` 核对当前候选。
