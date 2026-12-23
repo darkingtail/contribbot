@@ -1,0 +1,4 @@
+/* The panel is read-only: hide the data view's write controls. */
+#new-todo, #archive-panel, #todo-actions, [data-action], .reject-reason { display: none !important; }
+/* Narrow panels stack the view's sidebar on top; without this a short page stretches it. */
+@media (max-width: 800px) { .shell { grid-template-rows: auto 1fr; } }

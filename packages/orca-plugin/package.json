@@ -1,0 +1,14 @@
+{
+  "name": "contribbot-orca-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "description": "Orca sidebar panel: the contribbot data view, read-only, over the local app API",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
