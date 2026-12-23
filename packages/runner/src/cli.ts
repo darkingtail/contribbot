@@ -6,6 +6,7 @@ import { recoverConsultTurn } from './consult.js'
 import { createConsultStore } from './composition.js'
 import { launchConsultWorker } from './supervisor.js'
 import { RoleUnsatisfiedError, inspectForRole } from './providers.js'
+import { WorkspaceError, prepareWorkspace, startWorkspace, workspaceStatus } from './orca/workspace.js'
 import { ExecUsageError, MAX_PROMPT_BYTES, executeForRole, readOutputSchema } from './provider-exec.js'
 
 function required(value: string | undefined, name: string): string {
@@ -24,7 +25,8 @@ try {
       cwd: { type: 'string' }, 'output-schema': { type: 'string' }, timeout: { type: 'string' },
     },
   })
-  const commands = ['provider inspect', 'provider exec', 'consult start', 'consult recover', 'consult observe', 'consult reconcile']
+  const commands = ['provider inspect', 'provider exec', 'consult start', 'consult recover', 'consult observe', 'consult reconcile',
+    'workspace prepare', 'workspace start', 'workspace status']
   const [area, action] = positionals
   const optionsFor = (allowed: string[]) => {
     for (const name of Object.keys(values)) {
@@ -36,7 +38,7 @@ try {
     console.log(JSON.stringify({ schema_version: 1, kind: 'contribbot-runner', commands }))
   }
   else if (positionals.length !== 2 || !commands.includes(`${area} ${action}`)) {
-    throw new Error('Usage: contribbot-run --schema | provider inspect [--profile <id>] [--role advisor|analyst|worker] [--model <id>] [--data-root <path>] [--output-schema <file>] (analyst needs --output-schema) | provider exec --role advisor|analyst|worker [--profile <id>] [--model <id>] [--data-root <path>] [--output-schema <file>] [--cwd <worktree>] [--timeout <seconds>] < prompt (analyst requires --output-schema, worker requires --cwd) | consult start|recover|observe|reconcile --directory <path> --discussion <id> --turn <id>. Observe requires --expected-revision; reconcile requires --request <JSON file>.')
+    throw new Error('Usage: contribbot-run --schema | provider inspect [--profile <id>] [--role advisor|analyst|worker] [--model <id>] [--data-root <path>] [--output-schema <file>] (analyst needs --output-schema) | provider exec --role advisor|analyst|worker [--profile <id>] [--model <id>] [--data-root <path>] [--output-schema <file>] [--cwd <worktree>] [--timeout <seconds>] < prompt (analyst requires --output-schema, worker requires --cwd) | consult start|recover|observe|reconcile --directory <path> --discussion <id> --turn <id>. Observe requires --expected-revision; reconcile requires --request <JSON file>. | workspace prepare|start|status --request <JSON file> [--data-root <path>].')
   }
   else if (area === 'provider' && action === 'exec') {
     optionsFor(['profile', 'role', 'model', 'data-root', 'cwd', 'output-schema', 'timeout'])
@@ -97,6 +99,18 @@ try {
         process.exitCode = 1
       }
       else throw error
+    }
+  }
+  else if (area === 'workspace') {
+    optionsFor(['request', 'data-root'])
+    const payload: unknown = JSON.parse(readBounded(required(values.request, '--request'), MAX_PACKET_BYTES).toString('utf8'))
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Request must be a JSON object.')
+    const run = { prepare: prepareWorkspace, start: startWorkspace, status: workspaceStatus }[action as 'prepare' | 'start' | 'status']
+    try { console.log(JSON.stringify(run({ ...payload, ...(values['data-root'] ? { data_root: values['data-root'] } : {}) }))) }
+    catch (error) {
+      if (!(error instanceof WorkspaceError)) throw error
+      console.log(JSON.stringify({ schema_version: 1, error: { code: error.code, message: error.message, ...error.details } }))
+      process.exitCode = 1
     }
   }
   else {
